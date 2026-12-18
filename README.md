@@ -1,4 +1,4 @@
-# Smart Warehouse — Lengkap (Tahap 1–9)
+# Smart Warehouse — Lengkap (Tahap 1–10)
 
 Aplikasi web statis (HTML/CSS/JS + IndexedDB + PWA). Data disimpan sebagai JSON di repo GitHub private.
 
@@ -9,9 +9,9 @@ Cara kerja: kerjakan butir pertama yang belum ✅, kirim **hanya file yang berub
 |---|-------|--------|
 | 1 | Perhitungan MRP multi-level (kebutuhan bersih, saran produksi/beli) | ✅ Tahap 7; PO sejak Tahap 8; lead time, MOQ, kelipatan, ekspor Excel sejak Tahap 9 |
 | 2 | PO, penerimaan barang, status "sedang dipesan" (dihitung di MRP) | ✅ Tahap 8. Sisa: master pemasok (sekarang pemasok = teks bebas) |
-| 3 | Parameter per part: stok pengaman, lead time, MOQ, kelipatan order | ✅ Tahap 9 (form part + MRP). Sisa: kolom Excel impor/ekspor part & template; stok pengaman = Stok Min |
+| 3 | Parameter per part: stok pengaman, lead time, MOQ, kelipatan order | ✅ Tahap 9 (form + MRP), Excel part Tahap 10. Stok pengaman = Stok Min |
 | 4 | Work order / SPK: status, jatuh tempo, reservasi stok, scrap & yield | ⬜ |
-| 5 | Satuan ukur dan qty pecahan, konversi satuan beli/pakai | ⬜ |
+| 5 | Satuan ukur dan qty pecahan, konversi satuan beli/pakai | ✅ Tahap 10 (satuan + qty desimal). Sisa: konversi satuan beli ↔ pakai |
 | 6 | Revisi & status BOM (draf/aktif, tanggal berlaku) | ⬜ |
 | 7 | Hak akses lebih halus (peran gudang/purchasing/produksi/viewer, izin per aksi) | ⬜ |
 | 8 | Satu part di beberapa lokasi | ⬜ |
@@ -27,8 +27,18 @@ Temuan review yang belum dikerjakan (bukan fitur): token & login hanya di sisi k
 - **MRP**: input *Butuh tanggal* (opsional) per kebutuhan; tanggal diteruskan ke part di bawahnya (yang paling awal menang). Item beli menampilkan **jumlah yang disarankan** (kurang → naik ke MOQ → dibulatkan ke kelipatan) dan **pesan sebelum** = tanggal butuh − lead time (merah bila sudah lewat).
 - **Item sama dari banyak produk/BOM digabung jadi satu baris**; kebutuhan dijumlahkan, dan stok/PO/stok min hanya dikurangkan sekali. Satu item tampil di level terdalamnya.
 - **Ekspor Excel** (tombol di menu MRP): lembar *Pembelian* (siap cetak untuk purchasing: kebutuhan, kurang, jumlah dipesan, pesan sebelum, kolom Pemasok & Catatan kosong), *Produksi*, dan *Rincian* (semua item).
-- Belum: kolom Lead/MOQ/Kelipatan di Excel impor/ekspor part (template lama tetap bisa dipakai; nilainya tidak berubah saat impor tanpa kolom itu).
+- Kolom Lead/MOQ/Kelipatan di Excel part ditambahkan di Tahap 10.
 - File: `js/mrp.js`, `js/po.js`, `js/forms.js`, `js/core.js`, `sw.js` (cache v12), `README.md`.
+
+## Tahap 10: Satuan ukur & qty desimal
+- Setiap part punya **Satuan ukur** (`uom`, mis. pcs, m, kg, L, set; kosong = pcs), diisi di form Part (ada saran satuan, boleh mengetik sendiri).
+- **Qty boleh desimal, maksimal 3 angka di belakang koma** (mis. 12,5 m): stok, stok minimum, jumlah stok masuk/keluar, hitungan opname, qty per unit di BOM, qty & penerimaan PO, MOQ, kelipatan. Hasil hitung dibulatkan 3 desimal agar tidak muncul selisih seperti 0,30000000004.
+- Tetap bilangan bulat: jumlah **unit produksi** (BOM × unit) dan jumlah unit di assembly. Lead time dalam hari.
+- Satuan tampil di: daftar Part, Dashboard, dialog Ubah stok, PO, MRP, dan ekspor Excel MRP.
+- **Excel part**: kolom baru `Satuan, Lead Time, MOQ, Kelipatan` (ekspor, impor, tombol *Template*). Impor tanpa kolom itu tidak mengubah nilai yang sudah ada.
+- `templates/template-part.xlsx` di repo adalah salinan lama; template terbaru diunduh lewat tombol *Template* di aplikasi.
+- Belum: konversi satuan beli ↔ pakai (mis. beli per roll, pakai per meter); satuan di Riwayat dan detail BOM.
+- File: `js/core.js`, `js/store.js`, `js/forms.js`, `js/sheets.js`, `js/bom.js`, `js/opname.js`, `js/dashboard.js`, `js/parts.js`, `js/po.js`, `js/mrp.js`, `sw.js` (cache v13), `README.md`.
 
 ## Letak file (repo aplikasi `warehouse-app`, publik)
 Letakkan file **persis di folder yang tertulis**; file bernama sama ditimpa. Repo data tidak perlu diunggah apa pun.
@@ -39,7 +49,7 @@ Letakkan file **persis di folder yang tertulis**; file bernama sama ditimpa. Rep
 | `sw.js` | akar repo | ganti (versi cache naik) |
 | `mrp.js` | folder `js/` | **baru** (Tahap 7) |
 | `po.js` | folder `js/` | **baru** (Tahap 8) |
-| `app.js`, `core.js`, `store.js`, `sync.js`, `db.js`, `report.js`, `forms.js` | folder `js/` | ganti, hanya bila disertakan pada pengiriman |
+| `app.js`, `core.js`, `store.js`, `sync.js`, `db.js`, `report.js`, `forms.js`, `sheets.js`, `bom.js`, `opname.js`, `dashboard.js`, `parts.js` | folder `js/` | ganti, hanya bila disertakan pada pengiriman |
 
 Setelah mengunggah: tunggu GitHub Pages selesai, lalu tutup dan buka lagi aplikasi agar versi baru dimuat.
 Di bawah ini hanya aturan kerja untuk AI: setiap pengiriman berisi file yang berubah saja, dan bagian ini dilengkapi dengan file barunya.
