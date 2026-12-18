@@ -1,4 +1,4 @@
-# Smart Warehouse — Lengkap (Tahap 1–10)
+# Smart Warehouse — Lengkap (Tahap 1–11)
 
 Aplikasi web statis (HTML/CSS/JS + IndexedDB + PWA). Data disimpan sebagai JSON di repo GitHub private.
 
@@ -10,7 +10,7 @@ Cara kerja: kerjakan butir pertama yang belum ✅, kirim **hanya file yang berub
 | 1 | Perhitungan MRP multi-level (kebutuhan bersih, saran produksi/beli) | ✅ Tahap 7; PO sejak Tahap 8; lead time, MOQ, kelipatan, ekspor Excel sejak Tahap 9 |
 | 2 | PO, penerimaan barang, status "sedang dipesan" (dihitung di MRP) | ✅ Tahap 8. Sisa: master pemasok (sekarang pemasok = teks bebas) |
 | 3 | Parameter per part: stok pengaman, lead time, MOQ, kelipatan order | ✅ Tahap 9 (form + MRP), Excel part Tahap 10. Stok pengaman = Stok Min |
-| 4 | Work order / SPK: status, jatuh tempo, reservasi stok, scrap & yield | ⬜ |
+| 4 | Work order / SPK: status, jatuh tempo, reservasi stok, scrap & yield | ✅ Tahap 11 (versi awal: satu produk per SPK, tanpa ubah/tambah baris, tanpa waktu kerja) |
 | 5 | Satuan ukur dan qty pecahan, konversi satuan beli/pakai | ✅ Tahap 10 (satuan + qty desimal). Sisa: konversi satuan beli ↔ pakai |
 | 6 | Revisi & status BOM (draf/aktif, tanggal berlaku) | ⬜ |
 | 7 | Hak akses lebih halus (peran gudang/purchasing/produksi/viewer, izin per aksi) | ⬜ |
@@ -40,6 +40,18 @@ Temuan review yang belum dikerjakan (bukan fitur): token & login hanya di sisi k
 - Belum: konversi satuan beli ↔ pakai (mis. beli per roll, pakai per meter); satuan di Riwayat dan detail BOM.
 - File: `js/core.js`, `js/store.js`, `js/forms.js`, `js/sheets.js`, `js/bom.js`, `js/opname.js`, `js/dashboard.js`, `js/parts.js`, `js/po.js`, `js/mrp.js`, `sw.js` (cache v13), `README.md`.
 
+## Tahap 11: SPK (work order) assembly
+- Menu baru **SPK** (lihat: izin menu Part & BOM; buat/rilis/terima/batal: izin *Ubah data*). Data di `data/spk.json` (dibuat otomatis), database lokal naik ke versi 3.
+- Alur: **Rencana** → **Rilis** → **Di assembly** → **Selesai** (atau **Dibatalkan** bila masih Rencana).
+  - *SPK baru*: pilih BOM, jumlah unit, tanggal butuh (opsional). Status Rencana: stok belum dipotong, tetapi **bahannya dicadangkan**; SPK lain dan MRP memperhitungkannya.
+  - *Rilis*: memotong bahan seperti "Kirim ke assembly" (riwayat memuat no SPK dan no **run**, hasil tercatat "di assembly"). Ditolak bila bahan kurang setelah dikurangi cadangan SPK lain.
+  - *Terima hasil*: isi **hasil baik** (masuk stok gudang) dan **scrap** (dicatat di riwayat sebagai *Scrap assembly*, tidak masuk stok). Boleh bertahap; SPK Selesai bila baik + scrap = jumlah unit. Yield = baik ÷ unit.
+- Tanggal butuh yang lewat ditampilkan merah (*terlambat*) selama SPK masih berjalan.
+- **MRP**: bahan SPK berstatus Rencana otomatis ikut sebagai kebutuhan (ditandai "untuk SPK"), jadi **jangan menginput ulang** produk yang sama di MRP.
+- "Kirim ke assembly" langsung dari BOM/Dashboard tetap ada (tanpa SPK) untuk pemakaian cepat.
+- Belum: ubah jumlah SPK setelah dibuat (batalkan lalu buat ulang), satu SPK banyak produk, waktu/jam kerja, penjadwalan kapasitas, scrap bahan (bukan hasil).
+- File baru `js/spk.js`; berubah: `js/core.js`, `js/store.js`, `js/db.js`, `js/sync.js`, `js/report.js`, `js/app.js`, `js/mrp.js`, `sw.js` (cache v14), `README.md`.
+
 ## Letak file (repo aplikasi `warehouse-app`, publik)
 Letakkan file **persis di folder yang tertulis**; file bernama sama ditimpa. Repo data tidak perlu diunggah apa pun.
 
@@ -49,6 +61,7 @@ Letakkan file **persis di folder yang tertulis**; file bernama sama ditimpa. Rep
 | `sw.js` | akar repo | ganti (versi cache naik) |
 | `mrp.js` | folder `js/` | **baru** (Tahap 7) |
 | `po.js` | folder `js/` | **baru** (Tahap 8) |
+| `spk.js` | folder `js/` | **baru** (Tahap 11) |
 | `app.js`, `core.js`, `store.js`, `sync.js`, `db.js`, `report.js`, `forms.js`, `sheets.js`, `bom.js`, `opname.js`, `dashboard.js`, `parts.js` | folder `js/` | ganti, hanya bila disertakan pada pengiriman |
 
 Setelah mengunggah: tunggu GitHub Pages selesai, lalu tutup dan buka lagi aplikasi agar versi baru dimuat.
