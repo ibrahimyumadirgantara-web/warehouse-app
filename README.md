@@ -1,6 +1,25 @@
-# Smart Warehouse — Lengkap (Tahap 1–6)
+# Smart Warehouse — Lengkap (Tahap 1–7)
 
 Aplikasi web statis (HTML/CSS/JS + IndexedDB + PWA). Data disimpan sebagai JSON di repo GitHub private.
+
+## Status pengerjaan (baca ini dulu saat melanjutkan)
+Cara kerja: kerjakan butir pertama yang belum ✅, kirim **hanya file yang berubah**, lalu perbarui tabel ini dan tambahkan bagian "Tahap N" di bawah.
+
+| # | Fitur | Status |
+|---|-------|--------|
+| 1 | Perhitungan MRP multi-level (kebutuhan bersih, saran produksi/beli) | ✅ Tahap 7 (versi awal: belum memperhitungkan PO / lead time) |
+| 2 | Pemasok, PO, penerimaan barang, status "sedang dipesan" (dihitung di MRP) | ⬜ |
+| 3 | Parameter per part: stok pengaman, lead time, MOQ, kelipatan order | ⬜ (sementara Stok Min dipakai sebagai stok pengaman) |
+| 4 | Work order / SPK: status, jatuh tempo, reservasi stok, scrap & yield | ⬜ |
+| 5 | Satuan ukur dan qty pecahan, konversi satuan beli/pakai | ⬜ |
+| 6 | Revisi & status BOM (draf/aktif, tanggal berlaku) | ⬜ |
+| 7 | Hak akses lebih halus (peran gudang/purchasing/produksi/viewer, izin per aksi) | ⬜ |
+| 8 | Satu part di beberapa lokasi | ⬜ |
+| 9 | Cetak label QR | ⬜ |
+| 10 | Backup/ekspor penuh, laporan stok rendah ke Excel | ⬜ |
+| 11 | Opsional: lot/serial, harga & nilai stok, ABC, notifikasi | ⬜ |
+
+Temuan review yang belum dikerjakan (bukan fitur): token & login hanya di sisi klien (butuh backend untuk keamanan nyata); stok dipotong ke 0 diam-diam bila dua perangkat offline mengeluarkan barang sama (`applyOp`); tidak ada pembatalan transaksi; geser rak tercatat di riwayat; `js/barcode.js` kemungkinan sisa lama; belum ada tes otomatis untuk `core.js`.
 
 ## Pasang (sekali, ±10 menit)
 
@@ -124,6 +143,14 @@ Alur: **Part → Gudang → Assembly → WIP → Gudang WIP → Assembly lanjuta
 - Scan QR menemukan Part, WIP, dan Produk jadi; bila item di luar cakupan pencarian aktif, cakupan otomatis pindah ke *Semua*.
 - Data lama tetap aman: `kind` kosong = Part, BOM tanpa `kind` = WIP, riwayat tanpa status tetap tampil. Tidak ada migrasi data.
 
+## Tahap 7: Perhitungan MRP
+- Menu baru **MRP** (izin sama dengan menu Part & BOM). Pilih produk/WIP dan jumlah → **Tambah kebutuhan**; boleh beberapa produk sekaligus. Daftar kebutuhan hanya tersimpan selama aplikasi terbuka.
+- BOM diledakkan **multi-level** (produk jadi → WIP → part). Per item: `kebutuhan kotor + Stok Min − stok gudang − yang sedang di assembly = kurang`.
+  Item yang punya BOM ditandai **Produksi**, item tanpa BOM ditandai **Beli**. Stok yang sama tidak dihitung dua kali walau dipakai banyak BOM.
+- Hanya membaca data: tidak ada perubahan skema atau commit baru. BOM melingkar dilaporkan, tidak dihitung.
+- Belum ada: PO / barang dipesan, lead time, ekspor hasil ke Excel (lihat tabel Status).
+- File: `js/mrp.js` (baru), `js/app.js` (menu), `sw.js` (cache v10).
+
 ## Catatan penting
 - Setiap aksi langsung di-commit ke repo data. Tanda di kanan atas menunjukkan status sinkronisasi.
 - Offline: aksi masuk antrean dan terkirim otomatis saat online lagi.
@@ -138,7 +165,7 @@ css/   themes.css  main.css
 js/    app.js  core.js  db.js  github.js  sync.js  store.js  ui.js
        search.js  map.js  dashboard.js  forms.js
        parts.js  bom.js  opname.js  sheets.js  xlsx.js
-       users.js  report.js  scanner.js  qr.js
+       users.js  report.js  scanner.js  qr.js  mrp.js
 icons/  templates/
 ```
 Data di repo private: `data/parts.json`, `racks.json`, `users.json`, `bom.json`, `history-YYYY-MM.json`.
