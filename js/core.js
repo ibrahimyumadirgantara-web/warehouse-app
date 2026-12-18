@@ -214,7 +214,7 @@ export function applyOp(op, kind, items) {
     if (op.type === 'part.upsert') {
       const p = op.part;
       const cur = items.find((x) => x.no === p.no);
-      if (cur) Object.assign(cur, { name: p.name, spec: p.spec, rack: p.rack, col: p.col, row: p.row }, p.min !== undefined ? { min: p.min } : {}, p.kind !== undefined ? { kind: p.kind } : {});
+      if (cur) Object.assign(cur, { name: p.name, spec: p.spec, rack: p.rack, col: p.col, row: p.row }, p.min !== undefined ? { min: p.min } : {}, p.kind !== undefined ? { kind: p.kind } : {}, ...['lead', 'moq', 'lot'].map((k) => (p[k] !== undefined ? { [k]: p[k] } : {})));
       else if (op.isNew) items.push({ ...p });
     } else if (op.type === 'stock.adjust') {
       const cur = items.find((x) => x.no === op.no);

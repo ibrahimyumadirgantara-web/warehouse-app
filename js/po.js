@@ -24,7 +24,7 @@ export function mountPo(root) {
 
   function form() {
     const n = S.po.filter((p) => p.date === today()).length + 1;
-    const row = () => '<div class="prow" style="display:flex;gap:6px;margin-bottom:6px"><input list="plist" placeholder="No item" style="flex:2"><input type="number" min="1" step="1" placeholder="Qty" style="flex:1"></div>';
+    const row = () => '<div class="prow" style="display:grid;grid-template-columns:minmax(0,1fr) 92px;gap:6px;margin-bottom:6px"><input list="plist" placeholder="No item" style="min-width:0;width:100%;box-sizing:border-box"><input type="number" min="1" step="1" inputmode="numeric" placeholder="Qty" style="min-width:0;width:100%;box-sizing:border-box"></div>';
     const m = modal({
       title: 'PO baru',
       body: `<form class="form" id="pf" novalidate>

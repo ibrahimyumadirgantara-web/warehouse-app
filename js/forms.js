@@ -185,6 +185,7 @@ export function openPartForm(part, { onSaved, preset } = {}) {
       <label>Jenis${S.bom.some((b) => String(b.product_no) === String(p.no)) ? ' <span class="hint" style="color:var(--ink-2)">(ikut BOM)</span>' : ''}<select name="kind"${S.bom.some((b) => String(b.product_no) === String(p.no)) ? ' disabled' : ''}><option value="">Part (komponen)</option><option value="wip"${kindOf(p) === 'wip' ? ' selected' : ''}>WIP (setengah jadi)</option><option value="jadi"${kindOf(p) === 'jadi' ? ' selected' : ''}>Produk jadi</option></select></label>
       ${isNew ? `<label>Qty awal<input name="qty" type="number" inputmode="numeric" min="0" step="1" value="${p.qty}"></label>` : ''}
       <label>Stok minimum (opsional)<input name="min" type="number" inputmode="numeric" min="0" step="1" value="${Number(p.min) > 0 ? Number(p.min) : ''}" placeholder="kosong / 0 = tanpa peringatan"></label>
+      <div class="grid3"><label>Lead time (hari)<input name="lead" type="number" inputmode="numeric" min="0" step="1" value="${Number(p.lead) > 0 ? Number(p.lead) : ''}" placeholder="0"></label><label>MOQ<input name="moq" type="number" inputmode="numeric" min="0" step="1" value="${Number(p.moq) > 0 ? Number(p.moq) : ''}" placeholder="0"></label><label>Kelipatan order<input name="lot" type="number" inputmode="numeric" min="0" step="1" value="${Number(p.lot) > 0 ? Number(p.lot) : ''}" placeholder="0"></label></div>
       <div class="grid3">
         <label>Rak<select name="rack"><option value="">— tanpa lokasi —</option>${S.racks.map((r) => `<option value="${esc(r.id)}"${r.id === p.rack ? ' selected' : ''}>Rak ${esc(r.id)}</option>`).join('')}</select></label>
         <label>Kolom<select name="col"></select></label><label>Baris<select name="row"></select></label></div>
@@ -214,8 +215,14 @@ export function openPartForm(part, { onSaved, preset } = {}) {
     if (!Number.isInteger(qty) || qty < 0) return err('Qty awal harus bilangan bulat, minimal 0.');
     const min = el('min').value.trim() === '' ? 0 : Number(el('min').value);
     if (!Number.isInteger(min) || min < 0) return err('Stok minimum harus bilangan bulat, minimal 0.');
+    const pl = {};
+    for (const [k, l] of [['lead', 'Lead time'], ['moq', 'MOQ'], ['lot', 'Kelipatan order']]) {
+      const v = el(k).value.trim() === '' ? 0 : Number(el(k).value);
+      if (!Number.isInteger(v) || v < 0) return err(`${l} harus bilangan bulat, minimal 0.`);
+      pl[k] = v;
+    }
     const rack = el('rack').value;
-    const part2 = { no, name, spec: el('spec').value.trim(), qty, min, kind: el('kind').disabled ? kindOf(p) : el('kind').value, rack, col: rack ? Number(el('col').value) : null, row: rack ? Number(el('row').value) : null };
+    const part2 = { no, name, spec: el('spec').value.trim(), qty, min, ...pl, kind: el('kind').disabled ? kindOf(p) : el('kind').value, rack, col: rack ? Number(el('col').value) : null, row: rack ? Number(el('row').value) : null };
     const r = await savePart(part2, isNew);
     if (!r.ok) return err(r.error);
     m.close();
