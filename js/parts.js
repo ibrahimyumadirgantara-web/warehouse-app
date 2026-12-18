@@ -1,4 +1,5 @@
 // parts.js — menu "Part & BOM": tab Part (daftar, impor/ekspor Excel) dan tab BOM.
+import { uomOf } from './core.js';
 import { S, onChange, importParts } from './store.js';
 import { can, isAdmin, isLow, minOf, lowParts, kindOf, KIND_TAG, inAsmOf } from './core.js';
 import { matchParts, inScope } from './search.js';
@@ -46,7 +47,7 @@ function partTab(acts, body) {
         return `<div class="trow click" data-no="${esc(p.no)}" tabindex="0" role="button">
           <span class="mono">${esc(p.no)}</span><span class="tname">${kindOf(p) ? `<span class="ktag ${kindOf(p)}">${KIND_TAG[kindOf(p)]}</span> ` : ''}${esc(p.name)}${kindOf(p) && inAsmOf(p) ? ` <b class="asmc">· di assembly ${inAsmOf(p)}</b>` : ''}</span><span class="hide-m muted tname">${esc(p.spec || '')}</span>
           <span>${p.rack ? `<span class="loc">${esc(p.rack)}${p.col}${p.row}</span>` : '<span class="muted">–</span>'}</span>
-          <span class="qty r${q <= 0 ? ' zero' : isLow(p) ? ' low' : ''}"${isLow(p) ? ` title="Stok minimum ${minOf(p)}"` : ''}>${q}${minOf(p) ? `<small class="qmin">min ${minOf(p)}</small>` : ''}</span></div>`;
+          <span class="qty r${q <= 0 ? ' zero' : isLow(p) ? ' low' : ''}"${isLow(p) ? ` title="Stok minimum ${minOf(p)}"` : ''}>${q}<small class="qmin">${esc(uomOf(p))}${minOf(p) ? ' · min ' + minOf(p) : ''}</small></span></div>`;
       }).join('')}
       ${list.length > shown ? `<div class="more"><button class="btn small" id="more">Tampilkan ${list.length - shown} lagi</button></div>` : ''}</div>`;
   }

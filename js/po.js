@@ -1,7 +1,7 @@
 // po.js — Tahap 8: Purchase Order (PO) dan penerimaan barang. PO terbuka dihitung sebagai "dipesan" di menu MRP.
 import { S, onChange, savePO, receivePO, closePO } from './store.js';
 import { $, esc, modal, toast, today, confirmDialog } from './ui.js';
-import { can } from './core.js';
+import { can, uomOf } from './core.js';
 
 const ST = { open: 'Terbuka', partial: 'Sebagian diterima', closed: 'Selesai', cancel: 'Dibatalkan' };
 const tot = (po, k) => po.lines.reduce((a, l) => a + (Number(l[k]) || 0), 0);
@@ -24,7 +24,7 @@ export function mountPo(root) {
 
   function form() {
     const n = S.po.filter((p) => p.date === today()).length + 1;
-    const row = () => '<div class="prow" style="display:grid;grid-template-columns:minmax(0,1fr) 92px;gap:6px;margin-bottom:6px"><input list="plist" placeholder="No item" style="min-width:0;width:100%;box-sizing:border-box"><input type="number" min="1" step="1" inputmode="numeric" placeholder="Qty" style="min-width:0;width:100%;box-sizing:border-box"></div>';
+    const row = () => '<div class="prow" style="display:grid;grid-template-columns:minmax(0,1fr) 92px;gap:6px;margin-bottom:6px"><input list="plist" placeholder="No item" style="min-width:0;width:100%;box-sizing:border-box"><input type="number" min="0" step="any" inputmode="decimal" placeholder="Qty" style="min-width:0;width:100%;box-sizing:border-box"></div>';
     const m = modal({
       title: 'PO baru',
       body: `<form class="form" id="pf" novalidate>
@@ -50,7 +50,7 @@ export function mountPo(root) {
     const act = canEdit && (po.status === 'open' || po.status === 'partial');
     const rows = po.lines.map((l) => {
       const p = S.parts.find((x) => x.no === l.no), rest = Math.max(0, l.qty - (Number(l.recv) || 0));
-      return `<tr><td><b>${esc(l.no)}</b> <span class="muted">${esc(p ? p.name : '')}</span></td><td>${l.qty}</td><td>${Number(l.recv) || 0}</td><td>${rest}</td>${act ? `<td><input type="number" min="0" max="${rest}" step="1" data-no="${esc(l.no)}" style="width:80px"${rest ? '' : ' disabled'}></td>` : ''}</tr>`;
+      return `<tr><td><b>${esc(l.no)}</b> <span class="muted">${esc(p ? p.name + ' · ' + uomOf(p) : '')}</span></td><td>${l.qty}</td><td>${Number(l.recv) || 0}</td><td>${rest}</td>${act ? `<td><input type="number" min="0" max="${rest}" step="any" data-no="${esc(l.no)}" style="width:80px"${rest ? '' : ' disabled'}></td>` : ''}</tr>`;
     }).join('');
     const m = modal({
       title: `${po.no} · ${po.supplier}`, wide: true,

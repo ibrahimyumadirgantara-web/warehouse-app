@@ -74,7 +74,7 @@ export function bomTab(acts, body) {
       let short = 0;
       m.$('#rows').innerHTML = b.lines.map((l) => {
         const p = S.parts.find((x) => x.no === l.no);
-        const need = l.qty * u, stock = p ? Number(p.qty) || 0 : null, lack = p ? Math.max(0, need - stock) : need;
+        const need = Math.round(l.qty * u * 1000) / 1000, stock = p ? Number(p.qty) || 0 : null, lack = p ? Math.round(Math.max(0, need - stock) * 1000) / 1000 : need;
         if (lack > 0) short++;
         return `<tr class="${lack > 0 ? 'short' : ''}"><td class="mono">${esc(l.no)}</td><td>${esc(p ? p.name : l.name || '')}${p ? '' : ' <span class="muted">(belum ada di Part)</span>'}</td>
           <td class="r">${need}</td><td class="r">${stock === null ? '–' : stock}</td>
@@ -170,7 +170,7 @@ export function openBomEdit(id, onDone) {
       const p = S.parts.find((x) => x.no === l.no);
       return `<tr><td class="mono">${esc(l.no)}</td><td>${esc(p ? p.name : l.name || '')}${p ? '' : ' <span class="muted">(belum ada di Part)</span>'}</td>
         <td class="r">${p ? Number(p.qty) || 0 : '–'}</td>
-        <td class="r"><input class="bqty" type="number" inputmode="numeric" min="1" step="1" value="${l.qty}" data-i="${i}" aria-label="Qty per unit ${esc(l.no)}"></td>
+        <td class="r"><input class="bqty" type="number" inputmode="decimal" min="0.001" step="any" value="${l.qty}" data-i="${i}" aria-label="Qty per unit ${esc(l.no)}"></td>
         <td class="r"><button class="icon-btn" data-rm="${i}" aria-label="Hapus ${esc(l.no)} dari BOM">${icon('x')}</button></td></tr>`;
     }).join('') : '<tr><td colspan="5" class="muted">BOM kosong. Tambahkan minimal satu part.</td></tr>';
   };

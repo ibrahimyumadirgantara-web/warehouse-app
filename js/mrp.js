@@ -1,10 +1,11 @@
 // mrp.js — Tahap 7–9: perhitungan kebutuhan bahan (MRP) multi-level + ekspor Excel. Hanya membaca data, tidak mengubah apa pun.
 import { S, onChange } from './store.js';
 import { $, esc, toast, today } from './ui.js';
-import { kindOf, inAsmOf, minOf, onOrderMap, KIND_TAG } from './core.js';
+import { kindOf, inAsmOf, minOf, onOrderMap, r3, uomOf, KIND_TAG } from './core.js';
 import { writeWorkbook, downloadBytes } from './xlsx.js';
 
 const int = (v) => Math.max(0, Math.floor(Number(v) || 0));
+const num = (v) => Math.max(0, r3(v));
 const minDate = (a, b) => (!a ? b : !b ? a : a < b ? a : b);
 const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') - n * 86400000).toISOString().slice(0, 10);
 
@@ -32,15 +33,15 @@ export function mrpRun(demands, boms, parts, onOrder = new Map()) {
   while (q.length) {
     const no = q.shift(), b = bm.get(no), p = pm.get(no), lv = level.get(no) || 0, dd = due.get(no) || '';
     const g = gross.get(no) || 0, stock = p ? Number(p.qty) || 0 : 0, asm = p && b ? inAsmOf(p) : 0, safety = p ? minOf(p) : 0;
-    const oo = b ? 0 : onOrder.get(no) || 0, net = Math.max(0, g + safety - stock - asm - oo);
-    const lead = p ? int(p.lead) : 0, moq = p ? int(p.moq) : 0, lot = p ? int(p.lot) : 0;
+    const oo = b ? 0 : onOrder.get(no) || 0, net = r3(Math.max(0, g + safety - stock - asm - oo));
+    const lead = p ? int(p.lead) : 0, moq = p ? num(p.moq) : 0, lot = p ? num(p.lot) : 0;
     let order = net;
-    if (!b && net > 0) { if (moq && order < moq) order = moq; if (lot > 1) order = Math.ceil(order / lot) * lot; }
-    rows.push({ no, name: p ? p.name : b ? b.product_name : '', spec: p ? p.spec || '' : '', kind: p ? kindOf(p) : b ? 'wip' : '', level: lv, gross: g, stock, asm, safety, oo, net,
+    if (!b && net > 0) { if (moq && order < moq) order = moq; if (lot > 0) order = r3(Math.ceil(order / lot - 1e-9) * lot); }
+    rows.push({ no, name: p ? p.name : b ? b.product_name : '', spec: p ? p.spec || '' : '', uom: p ? uomOf(p) : 'pcs', kind: p ? kindOf(p) : b ? 'wip' : '', level: lv, gross: g, stock, asm, safety, oo, net,
       action: b ? 'produksi' : 'beli', unknown: !p, due: dd, lead, moq, lot, order, by: !b && net > 0 && dd ? addDays(dd, lead) : '' });
     if (b) for (const l of b.lines) {
       const c = String(l.no);
-      gross.set(c, (gross.get(c) || 0) + net * l.qty);
+      gross.set(c, r3((gross.get(c) || 0) + net * l.qty));
       level.set(c, Math.max(level.get(c) || 0, lv + 1));
       due.set(c, minDate(due.get(c) || '', dd));
       indeg.set(c, indeg.get(c) - 1);
@@ -60,16 +61,16 @@ function exportXlsx(rows) {
   const info = [['PERMINTAAN PEMBELIAN (hasil MRP)'], ['Tanggal', today()], ['Dibuat oleh', S.user.name],
     ['Kebutuhan', demands.map((d) => `${d.no} × ${d.qty}${d.due ? ' (butuh ' + d.due + ')' : ''}`).join('; ')], []];
   const sheets = [
-    { name: 'Pembelian', freeze: info.length + 1, widths: [14, 28, 30, 11, 9, 11, 9, 14, 14, 10, 20, 24], rows: [...info,
-      h(['No Item', 'Nama Part', 'Spesifikasi', 'Kebutuhan', 'Stok', 'Dipesan (PO)', 'Kurang', 'Jumlah dipesan', 'Pesan sebelum', 'Lead (hari)', 'Pemasok', 'Catatan']),
-      ...(buy.length ? buy.map((r) => [r.no, r.name, r.spec, r.gross, r.stock, r.oo, r.net, r.order, r.by, r.lead || '', '', ''])
+    { name: 'Pembelian', freeze: info.length + 1, widths: [14, 28, 30, 9, 11, 9, 11, 9, 14, 14, 10, 20, 24], rows: [...info,
+      h(['No Item', 'Nama Part', 'Spesifikasi', 'Satuan', 'Kebutuhan', 'Stok', 'Dipesan (PO)', 'Kurang', 'Jumlah dipesan', 'Pesan sebelum', 'Lead (hari)', 'Pemasok', 'Catatan']),
+      ...(buy.length ? buy.map((r) => [r.no, r.name, r.spec, r.uom, r.gross, r.stock, r.oo, r.net, r.order, r.by, r.lead || '', '', ''])
         : [['Tidak ada item yang perlu dibeli.']])] },
     { name: 'Produksi', freeze: 1, widths: [14, 28, 10, 11, 9, 12, 16, 14], rows: [
       h(['No Item', 'Nama', 'Jenis', 'Kebutuhan', 'Stok', 'Di assembly', 'Perlu diproduksi', 'Butuh tanggal']),
       ...mk.map((r) => [r.no, r.name, KIND_TAG[r.kind] || 'WIP', r.gross, r.stock, r.asm, r.net, r.due])] },
-    { name: 'Rincian', freeze: 1, widths: [7, 14, 28, 10, 10, 11, 9, 11, 11, 10, 9], rows: [
-      h(['Level', 'No Item', 'Nama', 'Jenis', 'Tindakan', 'Kebutuhan', 'Stok', 'Di assembly', 'Dipesan (PO)', 'Stok min', 'Kurang']),
-      ...rows.map((r) => [r.level, r.no, r.name, KIND_TAG[r.kind] || 'Part', r.action === 'beli' ? 'Beli' : 'Produksi', r.gross, r.stock, r.asm, r.oo, r.safety, r.net])] },
+    { name: 'Rincian', freeze: 1, widths: [7, 14, 28, 9, 10, 10, 11, 9, 11, 11, 10, 9], rows: [
+      h(['Level', 'No Item', 'Nama', 'Satuan', 'Jenis', 'Tindakan', 'Kebutuhan', 'Stok', 'Di assembly', 'Dipesan (PO)', 'Stok min', 'Kurang']),
+      ...rows.map((r) => [r.level, r.no, r.name, r.uom, KIND_TAG[r.kind] || 'Part', r.action === 'beli' ? 'Beli' : 'Produksi', r.gross, r.stock, r.asm, r.oo, r.safety, r.net])] },
   ];
   downloadBytes(writeWorkbook(sheets), `mrp-${today()}.xlsx`);
 }
@@ -89,7 +90,7 @@ export function mountMrp(root) {
     const act = rows.filter((r) => r.net > 0), ok = rows.length - act.length;
     const actCell = (r) => (r.action === 'produksi' ? 'Produksi'
       : r.net ? `Beli <b>${r.order}</b>${r.order !== r.net ? ` <span class="muted">(kurang ${r.net})</span>` : ''}${r.by ? `<br><span class="muted" style="${r.by < today() ? 'color:#d33' : ''}">sebelum ${esc(r.by)}${r.by < today() ? ' · terlambat' : ''}</span>` : ''}` : 'Cukup');
-    const tr = (r) => `<tr><td>${'— '.repeat(r.level)}<b>${esc(r.no)}</b> <span class="muted">${esc(r.name)}${KIND_TAG[r.kind] ? ' · ' + KIND_TAG[r.kind] : ''}${r.unknown ? ' · belum di daftar Part' : ''}</span></td>
+    const tr = (r) => `<tr><td>${'— '.repeat(r.level)}<b>${esc(r.no)}</b> <span class="muted">${esc(r.name)} · ${esc(r.uom)}${KIND_TAG[r.kind] ? ' · ' + KIND_TAG[r.kind] : ''}${r.unknown ? ' · belum di daftar Part' : ''}</span></td>
       <td>${r.gross}</td><td>${r.stock}${r.asm ? ` <span class="muted">(+${r.asm} di assembly)</span>` : ''}</td><td>${r.oo || '-'}</td><td>${r.safety || '-'}</td><td><b>${r.net}</b></td><td>${actCell(r)}</td></tr>`;
     body.innerHTML = `<form class="form" id="mf" novalidate style="flex-direction:row;flex-wrap:wrap;align-items:flex-end;gap:8px">
         <label style="flex:2 1 200px;min-width:0">Produk / WIP<select name="no">${opts || '<option value="">(belum ada BOM)</option>'}</select></label>

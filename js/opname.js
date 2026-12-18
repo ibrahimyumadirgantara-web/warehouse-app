@@ -1,6 +1,7 @@
 // opname.js — tab "Opname": stok opname per rak.
 // Alur: pilih rak → isi hitungan fisik tiap part → tinjau selisih → simpan (stok sistem diganti sesuai hitungan).
 // Hitungan yang belum selesai disimpan sebagai draf di perangkat ini, jadi aman bila aplikasi tertutup.
+import { isQty, r3 } from './core.js';
 import { S, saveOpname } from './store.js';
 import { codeOf } from './core.js';
 import { $, esc, icon, modal, toast, confirmDialog } from './ui.js';
@@ -31,7 +32,7 @@ const parseCount = (v) => {
   const s = String(v ?? '').trim();
   if (s === '') return '';
   const n = Number(s);
-  return Number.isInteger(n) && n >= 0 ? n : null;
+  return isQty(n) && n >= 0 ? n : null;
 };
 
 export function opnameTab(acts, body) {
@@ -92,7 +93,7 @@ export function opnameTab(acts, body) {
     rowEl.classList.remove('bad', 'diff', 'same');
     if (v === '' || !p) { tag.textContent = ''; return; }
     if (v === null) { tag.textContent = '!'; rowEl.classList.add('bad'); return; }
-    const d = v - (Number(p.qty) || 0);
+    const d = r3(v - (Number(p.qty) || 0));
     tag.textContent = d === 0 ? '✓' : d > 0 ? `+${d}` : `−${-d}`;
     rowEl.classList.add(d === 0 ? 'same' : 'diff');
     tag.className = 'odiff ' + (d === 0 ? 'okc' : d > 0 ? 'okc' : 'badc');

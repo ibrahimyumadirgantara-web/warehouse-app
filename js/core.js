@@ -24,9 +24,14 @@ export const uid = () =>
     ? crypto.randomUUID()
     : 'id-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
 
+// ---------- Satuan ukur & qty desimal (maks. 3 angka di belakang koma) ----------
+export const r3 = (n) => Math.round((Number(n) || 0) * 1000) / 1000;
+export const isQty = (v) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v * 1000 - Math.round(v * 1000)) < 1e-6;
+export const uomOf = (p) => (p && String(p.uom || '').trim()) || 'pcs';
+
 // ---------- Stok minimum ----------
 // Part dianggap "stok rendah" bila stok minimum diisi (> 0) dan stok sekarang sama atau di bawahnya.
-export const minOf = (p) => Math.max(0, Math.floor(Number(p && p.min) || 0));
+export const minOf = (p) => Math.max(0, r3(Number(p && p.min) || 0));
 export const isLow = (p) => minOf(p) > 0 && (Number(p.qty) || 0) <= minOf(p);
 export const lowParts = (parts) => parts.filter(isLow);
 
@@ -111,8 +116,8 @@ export function bomCycle(boms, bom) {
 export function bomCheck(bom, parts, units = 1) {
   const map = new Map(parts.map((p) => [p.no, p]));
   const lines = bom.lines.map((l) => {
-    const part = map.get(l.no) || null, need = l.qty * units, stock = part ? Number(part.qty) || 0 : null;
-    return { no: l.no, name: part ? part.name : l.name || '', part, per: l.qty, need, stock, lack: part ? Math.max(0, need - stock) : need, missing: !part };
+    const part = map.get(l.no) || null, need = r3(l.qty * units), stock = part ? Number(part.qty) || 0 : null;
+    return { no: l.no, name: part ? part.name : l.name || '', part, per: l.qty, need, stock, lack: part ? r3(Math.max(0, need - stock)) : need, missing: !part };
   });
   return { lines, short: lines.filter((l) => l.lack > 0).length, missing: lines.filter((l) => l.missing).length, ok: lines.every((l) => l.lack === 0) };
 }
@@ -214,12 +219,12 @@ export function applyOp(op, kind, items) {
     if (op.type === 'part.upsert') {
       const p = op.part;
       const cur = items.find((x) => x.no === p.no);
-      if (cur) Object.assign(cur, { name: p.name, spec: p.spec, rack: p.rack, col: p.col, row: p.row }, p.min !== undefined ? { min: p.min } : {}, p.kind !== undefined ? { kind: p.kind } : {}, ...['lead', 'moq', 'lot'].map((k) => (p[k] !== undefined ? { [k]: p[k] } : {})));
+      if (cur) Object.assign(cur, { name: p.name, spec: p.spec, rack: p.rack, col: p.col, row: p.row }, p.min !== undefined ? { min: p.min } : {}, p.kind !== undefined ? { kind: p.kind } : {}, ...['lead', 'moq', 'lot', 'uom'].map((k) => (p[k] !== undefined ? { [k]: p[k] } : {})));
       else if (op.isNew) items.push({ ...p });
     } else if (op.type === 'stock.adjust') {
       const cur = items.find((x) => x.no === op.no);
       if (cur) {
-        cur.qty = Math.max(0, (Number(cur.qty) || 0) + op.delta);
+        cur.qty = Math.max(0, r3((Number(cur.qty) || 0) + op.delta));
         if (kindOf(cur) && op.reason === 'assembly') {
           // Hasil assembly (WIP / produk jadi) masuk gudang mengurangi jumlah yang masih di assembly;
           // dikirim lagi ke assembly (lanjutan / rework) menambah jumlah yang sedang dikerjakan.
@@ -231,7 +236,7 @@ export function applyOp(op, kind, items) {
     } else if (op.type === 'stock.batch' || op.type === 'po.receive') {
       for (const a of op.adjusts) {
         const cur = items.find((x) => x.no === a.no);
-        if (cur) cur.qty = Math.max(0, (Number(cur.qty) || 0) + a.delta);
+        if (cur) cur.qty = Math.max(0, r3((Number(cur.qty) || 0) + a.delta));
       }
       if (op.asm) { // kirim ke assembly: hasilnya (WIP/produk jadi) ditandai "sedang di assembly"
         const o = ensureOutput(items, op.asm);
@@ -280,7 +285,7 @@ export function applyOp(op, kind, items) {
     const po = items.find((x) => x.id === (op.po ? op.po.id : op.id));
     if (op.type === 'po.upsert') { if (po) Object.assign(po, op.po); else items.push({ ...op.po }); }
     else if (po && op.type === 'po.receive') {
-      for (const r of op.recvs) { const l = po.lines.find((x) => x.no === r.no); if (l) l.recv = (Number(l.recv) || 0) + r.qty; }
+      for (const r of op.recvs) { const l = po.lines.find((x) => x.no === r.no); if (l) l.recv = r3((Number(l.recv) || 0) + r.qty); }
       po.status = po.lines.every((l) => (Number(l.recv) || 0) >= l.qty) ? 'closed' : 'partial';
     } else if (po && op.type === 'po.close') po.status = po.lines.some((l) => (Number(l.recv) || 0) > 0) ? 'closed' : 'cancel';
   } else if (kind === 'users') {
@@ -319,6 +324,6 @@ export async function makeUser({ username, name, role = 'user', password, perms,
 // ---------- Barang yang sudah dipesan (PO terbuka / sebagian) tetapi belum diterima: Map no item → jumlah ----------
 export function onOrderMap(pos) {
   const m = new Map();
-  for (const po of pos) if (po.status === 'open' || po.status === 'partial') for (const l of po.lines) m.set(l.no, (m.get(l.no) || 0) + Math.max(0, l.qty - (Number(l.recv) || 0)));
+  for (const po of pos) if (po.status === 'open' || po.status === 'partial') for (const l of po.lines) m.set(l.no, (m.get(l.no) || 0) + r3(Math.max(0, l.qty - (Number(l.recv) || 0))));
   return m;
 }

@@ -1,4 +1,5 @@
 // dashboard.js — pencarian (part & produk BOM) + denah rak (70) + daftar hasil (30).
+import { uomOf } from './core.js';
 import { S, onChange, saveRack, deleteRack } from './store.js';
 import { codeOf, can, isAdmin, nextRackId, findFreeSpot, MAX_DIM, bomCheck, isLow, minOf, kindOf, KIND_TAG, bomKind, inAsmOf, invStatus, STATUS_TEXT } from './core.js';
 import { matchParts, matchBoms, isExactBom, SCOPES, inScope, scopeHasBom } from './search.js';
@@ -94,7 +95,7 @@ export function mountDashboard(root) {
     const qty = Number(p.qty) || 0, loc = codeOf(p), low = qty > 0 && isLow(p), k = kindOf(p), asm = k ? inAsmOf(p) : 0;
     return `<li class="row${p.no === selected ? ' sel' : ''}" data-no="${esc(p.no)}" tabindex="0" role="button" aria-pressed="${p.no === selected}">
       <div class="row-main"><span class="row-name">${k ? `<span class="ktag ${k}">${KIND_TAG[k]}</span> ` : ''}${esc(p.name)}</span><span class="row-meta">${esc(p.no)}${p.spec ? ' · ' + esc(p.spec) : ''}${k ? ` · <b class="stt ${k}">${STATUS_TEXT[invStatus(p)]}</b>` : ''}${asm ? ` · <b class="asmc">di assembly ${asm}</b>` : ''}${low ? ` · <b class="warnc">stok rendah (min ${minOf(p)})</b>` : ''}</span></div>
-      <span class="loc">${loc || '–'}</span><span class="qty${qty <= 0 ? ' zero' : low ? ' low' : ''}"${isLow(p) ? ` title="Stok minimum ${minOf(p)}"` : ''}>${qty}</span>
+      <span class="loc">${loc || '–'}</span><span class="qty${qty <= 0 ? ' zero' : low ? ' low' : ''}"${isLow(p) ? ` title="Stok minimum ${minOf(p)}"` : ''}>${qty}<small class="qmin">${esc(uomOf(p))}</small></span>
       <button class="icon-btn" data-act="detail" aria-label="Detail ${esc(p.name)}">${icon('info')}</button>
       ${canStock ? `<button class="icon-btn" data-act="stock" aria-label="Ubah stok ${esc(p.name)}">${icon('swap')}</button>` : '<span></span>'}</li>`;
   }

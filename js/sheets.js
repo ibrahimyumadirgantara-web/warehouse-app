@@ -2,9 +2,9 @@
 
 // BOM hanya daftar part + qty per unit produk; lokasi diatur di data Part, jadi tidak ada kolom Rak/Kolom/Baris.
 export const BOM_HEADERS = ['No Item', 'Nama Part', 'Spesifikasi', 'Total Qty'];
-export const PART_HEADERS = [...BOM_HEADERS, 'Rak', 'Kolom', 'Baris', 'Stok Min'];
+export const PART_HEADERS = [...BOM_HEADERS, 'Rak', 'Kolom', 'Baris', 'Stok Min', 'Satuan', 'Lead Time', 'MOQ', 'Kelipatan'];
 const BOM_WIDTHS = [18, 30, 32, 12];
-const PART_WIDTHS = [...BOM_WIDTHS, 8, 8, 8, 10];
+const PART_WIDTHS = [...BOM_WIDTHS, 8, 8, 8, 10, 9, 10, 8, 10];
 
 const norm = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const str = (v) => (v === null || v === undefined ? '' : typeof v === 'number' ? (Number.isInteger(v) ? String(v) : String(v)) : String(v).trim());
@@ -20,6 +20,10 @@ const SYN = {
   col: ['kolom', 'col', 'column'],
   row: ['baris', 'row'],
   loc: ['lokasi', 'location', 'bin'],
+  uom: ['satuan', 'uom', 'unitofmeasure'],
+  lead: ['leadtime', 'leadtimehari', 'lead'],
+  moq: ['moq', 'minorder', 'minimumorder'],
+  lot: ['kelipatan', 'kelipatanorder', 'ordermultiple', 'lotsize'],
   min: ['stokmin', 'stokminimum', 'minstok', 'minimumstok', 'minqty', 'minimum', 'minstock', 'minimumstock', 'min'],
 };
 const PRODUCT_NAME = ['namaproduk', 'produk', 'productname', 'product'];
@@ -49,7 +53,7 @@ function parseQty(v) {
   if (v === '' || v === null || v === undefined) return { qty: 0 };
   const n = typeof v === 'number' ? v : Number(String(v).trim().replace(',', '.'));
   if (!Number.isFinite(n)) return { err: 'Qty bukan angka' };
-  if (!Number.isInteger(n)) return { err: 'Qty harus bilangan bulat' };
+  if (Math.abs(n * 1000 - Math.round(n * 1000)) > 1e-6) return { err: 'Qty maksimal 3 angka desimal' };
   if (n < 0) return { err: 'Qty tidak boleh negatif' };
   return { qty: n };
 }
@@ -70,8 +74,15 @@ function readLines(rows, hi, racks) {
     let min, minErr = '';
     if (hi.map.min !== undefined && g('min') !== '' && g('min') !== null && g('min') !== undefined) {
       const m = parseQty(g('min'));
-      if (m.err) minErr = 'Stok min harus bilangan bulat, 0 atau lebih'; else min = m.qty;
+      if (m.err) minErr = 'Stok min harus angka 0 atau lebih (maks. 3 desimal)'; else min = m.qty;
     }
+    const ex = {};
+    for (const [k, l] of [['lead', 'Lead Time'], ['moq', 'MOQ'], ['lot', 'Kelipatan']]) {
+      if (hi.map[k] === undefined || g(k) === '' || g(k) === null || g(k) === undefined) continue;
+      const m = parseQty(g(k));
+      if (m.err) minErr = `${l} harus angka 0 atau lebih (maks. 3 desimal)`; else ex[k] = m.qty;
+    }
+    if (hi.map.uom !== undefined && str(g('uom'))) ex.uom = str(g('uom')).slice(0, 12);
     let rack = str(g('rack')).toUpperCase(), col = str(g('col')), row = str(g('row'));
     if (!rack && !col && !row && hi.map.loc !== undefined) {
       const m = /^([A-Za-z])([1-9])([1-9])$/.exec(str(g('loc')).replace(/\s/g, ''));
@@ -87,7 +98,7 @@ function readLines(rows, hi, racks) {
         locErr = `Kolom/baris di luar ukuran Rak ${rack} (${rk.cols} kolom × ${rk.rows} baris)`;
       } else loc = { rack, col: c, row: rw };
     }
-    out.push({ line, no, name: str(g('name')), spec: str(g('spec')), qty: q.qty, qtyErr: q.err || '', min, minErr, ...loc, locErr });
+    out.push({ line, no, name: str(g('name')), spec: str(g('spec')), qty: q.qty, qtyErr: q.err || '', min, minErr, ex, ...loc, locErr });
   }
   return { items: out, samples };
 }
@@ -108,7 +119,7 @@ export function parsePartSheets(sheets, racks) {
       if (bad) { errors.push({ line: it.line, no: it.no, msg: bad }); continue; }
       seen.add(it.no);
       if (!it.rack) noLocation++;
-      rows.push({ no: it.no, name: it.name, spec: it.spec, qty: it.qty, rack: it.rack, col: it.col, row: it.row, ...(it.min !== undefined ? { min: it.min } : {}) });
+      rows.push({ no: it.no, name: it.name, spec: it.spec, qty: it.qty, rack: it.rack, col: it.col, row: it.row, ...(it.min !== undefined ? { min: it.min } : {}), ...it.ex });
     }
     return { ok: true, sheet: sh.name, rows, errors, samples, noLocation };
   }
@@ -176,7 +187,7 @@ const byNo = (a, b) => String(a.no).localeCompare(String(b.no), undefined, { num
 export function partsToSheet(parts) {
   return {
     name: 'Part', freeze: 1, widths: PART_WIDTHS,
-    rows: [H(PART_HEADERS), ...parts.slice().sort(byNo).map((p) => [p.no, p.name, p.spec || '', Number(p.qty) || 0, p.rack || '', p.col ?? '', p.row ?? '', Number(p.min) > 0 ? Number(p.min) : ''])],
+    rows: [H(PART_HEADERS), ...parts.slice().sort(byNo).map((p) => [p.no, p.name, p.spec || '', Number(p.qty) || 0, p.rack || '', p.col ?? '', p.row ?? '', Number(p.min) > 0 ? Number(p.min) : '', p.uom || 'pcs', p.lead || '', p.moq || '', p.lot || ''])],
   };
 }
 
@@ -216,7 +227,7 @@ export function partTemplate() {
   return [
     {
       name: 'Part', freeze: 1, widths: PART_WIDTHS,
-      rows: [H(PART_HEADERS), ['CONTOH-001', 'Baut M8 x 20', 'Baja galvanis, panjang 20 mm', 120, 'A', 1, 3, 30]],
+      rows: [H(PART_HEADERS), ['CONTOH-001', 'Baut M8 x 20', 'Baja galvanis, panjang 20 mm', 120, 'A', 1, 3, 30, 'pcs', 7, 100, 50]],
     },
     {
       name: 'Petunjuk', widths: [96],
@@ -224,11 +235,12 @@ export function partTemplate() {
         [{ v: 'Petunjuk pengisian — Part', s: 'label' }],
         ['Isi data mulai baris 2 pada sheet "Part". Baris contoh (No Item berawalan CONTOH-) dilewati otomatis saat impor.'],
         ['No Item dan Nama Part wajib diisi. No Item harus unik (ini juga isi barcode yang akan dipindai).'],
-        ['Total Qty: jumlah stok saat ini, bilangan bulat (0 atau lebih). Kosong dianggap 0.'],
+        ['Total Qty: jumlah stok saat ini (0 atau lebih, boleh desimal maksimal 3 angka, mis. 12.5). Kosong dianggap 0.'],
         ['Rak, Kolom, Baris: lokasi part. Rak berupa satu huruf yang sudah ada di denah, kolom dan baris berupa angka 1–9.'],
         ['Contoh: Rak A, Kolom 1, Baris 3 → kode lokasi A13. Boleh dikosongkan bila lokasi belum ditentukan.'],
         ['Kolom "Lokasi" dengan kode seperti A13 juga dikenali bila kolom Rak/Kolom/Baris tidak ada.'],
         ['Stok Min (opsional): batas stok minimum. Bila stok sama dengan atau di bawah angka ini, part muncul di notifikasi stok rendah. Kosong = tidak diubah, 0 = tanpa batas.'],
+        ['Satuan (mis. pcs, m, kg, L), Lead Time (hari), MOQ (pesan minimum), Kelipatan (pesan harus kelipatan angka ini): opsional. Kolom kosong = tidak diubah. Satuan kosong dianggap pcs.'],
         [NOTE('Sel yang diisi pengguna: semua baris data di bawah header pada sheet "Part".')],
       ],
     },

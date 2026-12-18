@@ -1,4 +1,5 @@
 // forms.js — dialog bersama: ubah stok dan tambah/edit/hapus part (dipakai Dashboard dan Part & BOM).
+import { isQty, r3, uomOf } from './core.js';
 import { S, adjustStock, savePart, deletePart, consumeBom, ensureBomOutput } from './store.js';
 import { codeOf, can, isAdmin, bomCheck, kindOf, KIND_TAG, KIND_LABEL, bomKind, inAsmOf, inReasonsFor, OUT_REASONS, invStatus, STATUS_TEXT, histEnds, histStatus, bomOfItem, whereUsed, traceTree } from './core.js';
 import * as sync from './sync.js';
@@ -23,13 +24,13 @@ export function openStock(no, preset = {}) {
   const m = modal({
     title: 'Ubah stok',
     body: `<div class="part-head"><strong>${k ? `<span class="ktag ${k}">${KIND_TAG[k]}</span> ` : ''}${esc(p.name)}</strong><span class="muted">${esc(p.no)}${p.spec ? ' · ' + esc(p.spec) : ''} · <b>${STATUS_TEXT[invStatus(p)]}</b></span></div>
-      <div class="stock-now"><span>Lokasi <span class="loc">${codeOf(p) || '–'}</span></span><span>Stok <b>${qty}</b></span></div>
+      <div class="stock-now"><span>Lokasi <span class="loc">${codeOf(p) || '–'}</span></span><span>Stok <b>${qty} ${esc(uomOf(p))}</b></span></div>
       ${asm ? `<p class="asmline">Sedang di assembly: <b>${asm}</b> unit <button type="button" class="linkbtn" id="allasm">Terima semua</button></p>` : ''}
       <div class="seg"><button data-mode="in" aria-pressed="${mode === 'in'}">Masuk</button><button data-mode="out" aria-pressed="${mode === 'out'}">Keluar</button></div>
       <form class="form" id="sf" novalidate>
         <label><span>Status <span class="hint" id="rhint"></span></span><select id="reason"></select></label>
         <label>Jumlah<div class="stepper"><button type="button" data-step="-1" aria-label="Kurangi">−</button>
-          <input id="amt" type="number" inputmode="numeric" min="1" step="1" value="1"><button type="button" data-step="1" aria-label="Tambah">+</button></div></label>
+          <input id="amt" type="number" inputmode="decimal" min="0" step="any" value="1"><button type="button" data-step="1" aria-label="Tambah">+</button></div></label>
         <label><span id="notetxt">${NOTE_LABEL['']}</span><input id="note" maxlength="80" autocomplete="off"></label>
         ${asm ? '<label class="radio" id="closerow" hidden><input type="checkbox" id="closeasm"> Tutup sisa di assembly (sisanya tidak kembali ke gudang)</label>' : ''}
         ${canLoc ? `<div class="grid3" id="locrow"><label>Simpan di rak<select name="lrack"><option value="">— nanti saja —</option>${S.racks.map((r) => `<option value="${esc(r.id)}">Rak ${esc(r.id)}</option>`).join('')}</select></label>
@@ -52,10 +53,10 @@ export function openStock(no, preset = {}) {
   if (preset.mode === 'in' && asm && preset.reason === 'assembly') amt.value = asm; // terima hasil: isi otomatis sebanyak yang di assembly
   const locRow = m.$('#locrow');
   function update() {
-    const ok = Number.isInteger(val()) && val() > 0, reason = reasonSel.value;
-    const after = qty + delta();
+    const ok = isQty(val()) && val() > 0, reason = reasonSel.value;
+    const after = r3(qty + delta());
     const capErr = ok && mode === 'in' && reason === 'assembly' && k && val() > asm ? `Hanya ${asm} unit yang masih di assembly. Maksimal diterima ${asm}.` : '';
-    m.$('#after').textContent = ok ? after : '–';
+    m.$('#after').textContent = ok ? `${after} ${uomOf(p)}` : '–';
     m.$('#serr').textContent = capErr || (ok && after < 0 ? `Stok hanya ${qty}, tidak bisa dikurangi ${val()}.` : '');
     m.$('#rhint').textContent = reason ? '' : '(wajib dipilih)';
     m.$('#notetxt').textContent = NOTE_LABEL[reason] || NOTE_LABEL[''];
@@ -183,9 +184,10 @@ export function openPartForm(part, { onSaved, preset } = {}) {
       <label>Nama part<input name="name" value="${esc(p.name)}" autocomplete="off"></label>
       <label>Spesifikasi<input name="spec" value="${esc(p.spec || '')}" autocomplete="off"></label>
       <label>Jenis${S.bom.some((b) => String(b.product_no) === String(p.no)) ? ' <span class="hint" style="color:var(--ink-2)">(ikut BOM)</span>' : ''}<select name="kind"${S.bom.some((b) => String(b.product_no) === String(p.no)) ? ' disabled' : ''}><option value="">Part (komponen)</option><option value="wip"${kindOf(p) === 'wip' ? ' selected' : ''}>WIP (setengah jadi)</option><option value="jadi"${kindOf(p) === 'jadi' ? ' selected' : ''}>Produk jadi</option></select></label>
-      ${isNew ? `<label>Qty awal<input name="qty" type="number" inputmode="numeric" min="0" step="1" value="${p.qty}"></label>` : ''}
-      <label>Stok minimum (opsional)<input name="min" type="number" inputmode="numeric" min="0" step="1" value="${Number(p.min) > 0 ? Number(p.min) : ''}" placeholder="kosong / 0 = tanpa peringatan"></label>
-      <div class="grid3"><label>Lead time (hari)<input name="lead" type="number" inputmode="numeric" min="0" step="1" value="${Number(p.lead) > 0 ? Number(p.lead) : ''}" placeholder="0"></label><label>MOQ<input name="moq" type="number" inputmode="numeric" min="0" step="1" value="${Number(p.moq) > 0 ? Number(p.moq) : ''}" placeholder="0"></label><label>Kelipatan order<input name="lot" type="number" inputmode="numeric" min="0" step="1" value="${Number(p.lot) > 0 ? Number(p.lot) : ''}" placeholder="0"></label></div>
+      ${isNew ? `<label>Qty awal<input name="qty" type="number" inputmode="decimal" min="0" step="any" value="${p.qty}"></label>` : ''}
+      <label>Stok minimum (opsional)<input name="min" type="number" inputmode="decimal" min="0" step="any" value="${Number(p.min) > 0 ? Number(p.min) : ''}" placeholder="kosong / 0 = tanpa peringatan"></label>
+      <label>Satuan ukur<input name="uom" list="uomlist" maxlength="12" value="${esc(p.uom || 'pcs')}" autocomplete="off" placeholder="pcs, m, kg, L, set…"></label><datalist id="uomlist">${['pcs', 'set', 'unit', 'm', 'cm', 'mm', 'roll', 'kg', 'g', 'L', 'ml', 'box', 'lembar'].map((u) => `<option value="${u}">`).join('')}</datalist>
+      <div class="grid3"><label>Lead time (hari)<input name="lead" type="number" inputmode="decimal" min="0" step="any" value="${Number(p.lead) > 0 ? Number(p.lead) : ''}" placeholder="0"></label><label>MOQ<input name="moq" type="number" inputmode="decimal" min="0" step="any" value="${Number(p.moq) > 0 ? Number(p.moq) : ''}" placeholder="0"></label><label>Kelipatan order<input name="lot" type="number" inputmode="decimal" min="0" step="any" value="${Number(p.lot) > 0 ? Number(p.lot) : ''}" placeholder="0"></label></div>
       <div class="grid3">
         <label>Rak<select name="rack"><option value="">— tanpa lokasi —</option>${S.racks.map((r) => `<option value="${esc(r.id)}"${r.id === p.rack ? ' selected' : ''}>Rak ${esc(r.id)}</option>`).join('')}</select></label>
         <label>Kolom<select name="col"></select></label><label>Baris<select name="row"></select></label></div>
@@ -212,17 +214,17 @@ export function openPartForm(part, { onSaved, preset } = {}) {
     if (!no) return err('No item wajib diisi.');
     if (!name) return err('Nama part wajib diisi.');
     const qty = isNew ? Number(el('qty').value) : Number(p.qty) || 0;
-    if (!Number.isInteger(qty) || qty < 0) return err('Qty awal harus bilangan bulat, minimal 0.');
+    if (!isQty(qty) || qty < 0) return err('Qty awal harus angka 0 atau lebih (maks. 3 desimal).');
     const min = el('min').value.trim() === '' ? 0 : Number(el('min').value);
-    if (!Number.isInteger(min) || min < 0) return err('Stok minimum harus bilangan bulat, minimal 0.');
+    if (!isQty(min) || min < 0) return err('Stok minimum harus angka 0 atau lebih (maks. 3 desimal).');
     const pl = {};
     for (const [k, l] of [['lead', 'Lead time'], ['moq', 'MOQ'], ['lot', 'Kelipatan order']]) {
       const v = el(k).value.trim() === '' ? 0 : Number(el(k).value);
-      if (!Number.isInteger(v) || v < 0) return err(`${l} harus bilangan bulat, minimal 0.`);
+      if (!isQty(v) || v < 0) return err(`${l} harus angka 0 atau lebih (maks. 3 desimal).`);
       pl[k] = v;
     }
     const rack = el('rack').value;
-    const part2 = { no, name, spec: el('spec').value.trim(), qty, min, ...pl, kind: el('kind').disabled ? kindOf(p) : el('kind').value, rack, col: rack ? Number(el('col').value) : null, row: rack ? Number(el('row').value) : null };
+    const part2 = { no, name, spec: el('spec').value.trim(), qty, min, ...pl, uom: el('uom').value.trim().slice(0, 12) || 'pcs', kind: el('kind').disabled ? kindOf(p) : el('kind').value, rack, col: rack ? Number(el('col').value) : null, row: rack ? Number(el('row').value) : null };
     const r = await savePart(part2, isNew);
     if (!r.ok) return err(r.error);
     m.close();

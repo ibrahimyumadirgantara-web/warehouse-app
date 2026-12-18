@@ -1,4 +1,5 @@
 // store.js — state aplikasi + aksi. Perubahan langsung terlihat (lokal), lalu masuk antrean sync.
+import { r3, isQty } from './core.js';
 import * as db from './db.js';
 import * as sync from './sync.js';
 import { applyOp, uid, codeOf, clampRack, hashPassword, randomSalt, makeUser, bomCheck, kindOf, bomKind, inAsmOf, inReasonsFor, OUT_REASONS, REASON_SHORT, histStatus, bomCycle } from './core.js';
@@ -62,7 +63,7 @@ const crossedLow = (p, before, after) => (Number(p.min) > 0 && before > Number(p
 export async function adjustStock(no, delta, note = '', reason = '', closeAsm = false, destLoc = '') {
   const p = S.parts.find((x) => x.no === no);
   if (!p) return { ok: false, error: 'Part tidak ditemukan.' };
-  if (!Number.isInteger(delta) || delta === 0) return { ok: false, error: 'Jumlah harus bilangan bulat.' };
+  if (!isQty(delta) || delta === 0) return { ok: false, error: 'Jumlah harus angka (maks. 3 desimal).' };
   const dir = delta > 0 ? 'in' : 'out', k = kindOf(p);
   if (dir === 'in' && reason === 'assembly' && !k) return { ok: false, error: 'Status “Dari proses assembly” hanya untuk WIP / produk jadi. Untuk retur part gunakan “Lainnya”.' };
   if (!(dir === 'in' ? inReasonsFor(p) : OUT_REASONS).some(([c]) => c === reason)) return { ok: false, error: 'Pilih status pergerakan stok dulu.' };
@@ -74,7 +75,7 @@ export async function adjustStock(no, delta, note = '', reason = '', closeAsm = 
     if (asm <= 0) return { ok: false, error: `Tidak ada produksi ${p.name} yang sedang di assembly. Kirim dulu ke assembly lewat BOM-nya.` };
     if (delta > asm) return { ok: false, error: `Hanya ${asm} unit yang masih di assembly. Maksimal diterima ${asm}.` };
   }
-  const before = Number(p.qty) || 0, after = before + delta;
+  const before = Number(p.qty) || 0, after = r3(before + delta);
   if (after < 0) return { ok: false, error: 'Stok tidak cukup.' };
   const low = crossedLow(p, before, after);
   const closing = !!closeAsm && isReturn && asm > delta;
@@ -183,7 +184,7 @@ export async function editBom(id, name, lines, kind) {
   if (!lines.length) return { ok: false, error: 'BOM minimal punya satu part.' };
   const seen = new Set();
   for (const l of lines) {
-    if (!Number.isInteger(l.qty) || l.qty < 1) return { ok: false, error: `Qty ${l.no} harus bilangan bulat, minimal 1.` };
+    if (!isQty(l.qty) || l.qty <= 0) return { ok: false, error: `Qty ${l.no} harus angka lebih dari 0 (maks. 3 desimal).` };
     if (seen.has(l.no)) return { ok: false, error: `Part ${l.no} muncul dua kali.` };
     seen.add(l.no);
   }
@@ -270,7 +271,7 @@ export async function consumeBom(bomId, units) {
   const adjusts = [], histories = [], low = [];
   for (const l of chk.lines) {
     adjusts.push({ no: l.no, delta: -l.need });
-    histories.push(H('bom_use', { ts, no: l.no, name: l.part.name, delta: -l.need, after: l.stock - l.need, loc: codeOf(l.part), reason: 'assembly', kind: kindOf(l.part), status: 'IN_ASSEMBLY', note, product: bom.product_name, productNo: bom.product_no, units, run }));
+    histories.push(H('bom_use', { ts, no: l.no, name: l.part.name, delta: -l.need, after: r3(l.stock - l.need), loc: codeOf(l.part), reason: 'assembly', kind: kindOf(l.part), status: 'IN_ASSEMBLY', note, product: bom.product_name, productNo: bom.product_no, units, run }));
     low.push(...crossedLow(l.part, l.stock, l.stock - l.need));
   }
   // Rekam resep saat produksi (snapshot) supaya asal material tetap bisa ditelusuri walau BOM diubah kemudian.
@@ -300,8 +301,8 @@ export async function saveOpname(rackId, entries, skipped = 0) {
   for (const e of entries) {
     const p = S.parts.find((x) => x.no === e.no);
     if (!p || p.rack !== rackId) continue;
-    if (!Number.isInteger(e.counted) || e.counted < 0) return { ok: false, error: `Hitungan ${e.no} harus bilangan bulat, minimal 0.` };
-    const before = Number(p.qty) || 0, delta = e.counted - before;
+    if (!isQty(e.counted) || e.counted < 0) return { ok: false, error: `Hitungan ${e.no} harus angka 0 atau lebih (maks. 3 desimal).` };
+    const before = Number(p.qty) || 0, delta = r3(e.counted - before);
     counted++;
     if (!delta) continue;
     adjusts.push({ no: p.no, delta });
@@ -328,7 +329,7 @@ export async function savePO(po) {
   const seen = new Set();
   for (const l of po.lines) {
     if (!S.parts.some((p) => p.no === l.no)) return { ok: false, error: `Item ${l.no} belum ada di daftar Part.` };
-    if (!Number.isInteger(l.qty) || l.qty < 1) return { ok: false, error: `Qty ${l.no} harus bilangan bulat, minimal 1.` };
+    if (!isQty(l.qty) || l.qty <= 0) return { ok: false, error: `Qty ${l.no} harus angka lebih dari 0 (maks. 3 desimal).` };
     if (seen.has(l.no)) return { ok: false, error: `Item ${l.no} muncul dua kali.` };
     seen.add(l.no);
   }
@@ -346,10 +347,10 @@ export async function receivePO(id, recvs) {
   for (const r of recvs) {
     const l = po.lines.find((x) => x.no === r.no), p = S.parts.find((x) => x.no === r.no);
     if (!l || !p) return { ok: false, error: `Item ${r.no} tidak ada di PO.` };
-    const rest = l.qty - (Number(l.recv) || 0);
-    if (!Number.isInteger(r.qty) || r.qty < 1 || r.qty > rest) return { ok: false, error: `Jumlah ${r.no} harus bilangan bulat 1–${rest}.` };
+    const rest = r3(l.qty - (Number(l.recv) || 0));
+    if (!isQty(r.qty) || r.qty <= 0 || r.qty > rest) return { ok: false, error: `Jumlah ${r.no} harus lebih dari 0 dan maksimal ${rest}.` };
     adjusts.push({ no: r.no, delta: r.qty });
-    histories.push(H('stock_in', { ts, no: r.no, name: p.name, delta: r.qty, after: (Number(p.qty) || 0) + r.qty, loc: codeOf(p), reason: 'pembelian', kind: kindOf(p), status: histStatus({ action: 'stock_in', reason: 'pembelian', kind: kindOf(p) }), note: `PO ${po.no} · ${po.supplier}` }));
+    histories.push(H('stock_in', { ts, no: r.no, name: p.name, delta: r.qty, after: r3((Number(p.qty) || 0) + r.qty), loc: codeOf(p), reason: 'pembelian', kind: kindOf(p), status: histStatus({ action: 'stock_in', reason: 'pembelian', kind: kindOf(p) }), note: `PO ${po.no} · ${po.supplier}` }));
   }
   await commit({ type: 'po.receive', id, recvs, adjusts, histories, msg: `Terima PO ${po.no}` });
   return { ok: true };
