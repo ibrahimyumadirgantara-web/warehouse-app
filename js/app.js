@@ -11,6 +11,7 @@ import { mountParts } from './parts.js';
 import { mountUsers } from './users.js';
 import { mountReport } from './report.js';
 import { mountMrp } from './mrp.js';
+import { mountPo } from './po.js';
 
 const root = document.documentElement;
 const app = document.getElementById('app');
@@ -36,6 +37,7 @@ addEventListener('resize', applyLayout);
 const VIEWS = {
   dashboard: { label: 'Dashboard', icon: 'dashboard', perm: 'dashboard', mount: mountDashboard },
   parts: { label: 'Part & BOM', icon: 'box', perm: 'parts', mount: mountParts },
+  po: { label: 'PO', icon: 'file', perm: 'parts', mount: mountPo },
   mrp: { label: 'MRP', icon: 'swap', perm: 'parts', mount: mountMrp },
   users: { label: 'User', icon: 'users', admin: true, mount: mountUsers },
   report: { label: 'Riwayat', icon: 'history', perm: 'report', mount: mountReport },

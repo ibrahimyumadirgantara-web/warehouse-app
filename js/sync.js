@@ -13,7 +13,7 @@ export async function refreshPending() { state.pending = (await db.getAll('queue
 let remoteHandler = null;
 export const setRemoteHandler = (fn) => { remoteHandler = fn; };
 
-const PULL = { parts: PATHS.parts, racks: PATHS.racks, users: PATHS.users, bom: PATHS.bom };
+const PULL = { parts: PATHS.parts, racks: PATHS.racks, users: PATHS.users, bom: PATHS.bom, po: PATHS.po };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---------- Antrean ----------
@@ -115,6 +115,7 @@ export async function ensureSeed() {
     [PATHS.parts]: async () => [],
     [PATHS.racks]: async () => defaultRacks(),
     [PATHS.bom]: async () => [],
+    [PATHS.po]: async () => [],
     [PATHS.users]: async () => [await makeUser({
       username: 'admin', name: 'Administrator', role: 'admin',
       password: 'admin123', perms: { ...ADMIN_PERMS }, mustChange: true,

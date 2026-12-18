@@ -10,6 +10,7 @@ export const PATHS = {
   racks: 'data/racks.json',
   users: 'data/users.json',
   bom: 'data/bom.json',
+  po: 'data/po.json',
 };
 
 export const ADMIN_PERMS = { dashboard: true, parts: true, users: true, report: true, stock: true };
@@ -166,6 +167,7 @@ export function kindOfPath(p) {
   if (p === PATHS.racks) return 'racks';
   if (p === PATHS.users) return 'users';
   if (p === PATHS.bom) return 'bom';
+  if (p === PATHS.po) return 'po';
   if (String(p).startsWith('data/history-')) return 'history';
   return null;
 }
@@ -176,6 +178,7 @@ export function targetsOf(op) {
   if (k === 'part' || k === 'stock') t.push(PATHS.parts);
   if (k === 'rack') t.push(PATHS.racks);
   if (k === 'user') t.push(PATHS.users);
+  if (k === 'po') { t.push(PATHS.po); if (op.type === 'po.receive') t.push(PATHS.parts); }
   if (k === 'bom') {
     t.push(PATHS.bom);
     if (op.type === 'bom.upsert' && ((op.newParts && op.newParts.length) || op.output)) t.push(PATHS.parts);
@@ -225,7 +228,7 @@ export function applyOp(op, kind, items) {
         }
         if (op.reason === 'customer' && op.delta < 0) cur.sold = (Number(cur.sold) || 0) - op.delta; // total terjual (SOLD)
       }
-    } else if (op.type === 'stock.batch') {
+    } else if (op.type === 'stock.batch' || op.type === 'po.receive') {
       for (const a of op.adjusts) {
         const cur = items.find((x) => x.no === a.no);
         if (cur) cur.qty = Math.max(0, (Number(cur.qty) || 0) + a.delta);
@@ -273,6 +276,13 @@ export function applyOp(op, kind, items) {
       const i = items.findIndex((x) => x.id === op.id);
       if (i >= 0) items.splice(i, 1);
     }
+  } else if (kind === 'po') {
+    const po = items.find((x) => x.id === (op.po ? op.po.id : op.id));
+    if (op.type === 'po.upsert') { if (po) Object.assign(po, op.po); else items.push({ ...op.po }); }
+    else if (po && op.type === 'po.receive') {
+      for (const r of op.recvs) { const l = po.lines.find((x) => x.no === r.no); if (l) l.recv = (Number(l.recv) || 0) + r.qty; }
+      po.status = po.lines.every((l) => (Number(l.recv) || 0) >= l.qty) ? 'closed' : 'partial';
+    } else if (po && op.type === 'po.close') po.status = po.lines.some((l) => (Number(l.recv) || 0) > 0) ? 'closed' : 'cancel';
   } else if (kind === 'users') {
     if (op.type === 'user.upsert') {
       const i = items.findIndex((x) => x.username === op.user.username);
@@ -304,4 +314,11 @@ export async function makeUser({ username, name, role = 'user', password, perms,
     salt, hash: await hashPassword(password, salt),
     mustChange, active: true,
   };
+}
+
+// ---------- Barang yang sudah dipesan (PO terbuka / sebagian) tetapi belum diterima: Map no item → jumlah ----------
+export function onOrderMap(pos) {
+  const m = new Map();
+  for (const po of pos) if (po.status === 'open' || po.status === 'partial') for (const l of po.lines) m.set(l.no, (m.get(l.no) || 0) + Math.max(0, l.qty - (Number(l.recv) || 0)));
+  return m;
 }

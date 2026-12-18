@@ -3,7 +3,7 @@ import * as db from './db.js';
 import * as sync from './sync.js';
 import { applyOp, uid, codeOf, clampRack, hashPassword, randomSalt, makeUser, bomCheck, kindOf, bomKind, inAsmOf, inReasonsFor, OUT_REASONS, REASON_SHORT, histStatus, bomCycle } from './core.js';
 
-export const S = { parts: [], racks: [], users: [], bom: [], user: null };
+export const S = { parts: [], racks: [], users: [], bom: [], po: [], user: null };
 const subs = new Set();
 export const onChange = (fn) => { subs.add(fn); return () => subs.delete(fn); };
 export const emit = () => subs.forEach((f) => f());
@@ -12,6 +12,7 @@ export async function loadLocal() {
   S.parts = await db.getAll('parts');
   S.racks = (await db.getAll('racks')).sort((a, b) => a.id.localeCompare(b.id));
   S.users = await db.getAll('users');
+  S.po = await db.getAll('po');
   S.bom = (await db.getAll('bom')).sort((a, b) => String(a.product_no).localeCompare(String(b.product_no), undefined, { numeric: true }));
   if (S.user) {
     const u = S.users.find((x) => x.username === S.user.username);
@@ -23,7 +24,7 @@ const H = (action, fields = {}) => ({ id: uid(), ts: new Date().toISOString(), b
 
 async function commit(op) {
   op.msg = `${op.msg} (${S.user.username})`;
-  for (const kind of ['parts', 'racks', 'users', 'bom']) applyOp(op, kind, S[kind]);
+  for (const kind of ['parts', 'racks', 'users', 'bom', 'po']) applyOp(op, kind, S[kind]);
   const t = op.type;
   if (t === 'rack.delete') await db.del('racks', op.id);
   else if (t === 'rack.upsert') await db.put('racks', S.racks.find((r) => r.id === op.rack.id));
@@ -34,7 +35,11 @@ async function commit(op) {
     if ((op.newParts && op.newParts.length) || op.output) await db.replaceAll('parts', S.parts);
   } else if (t === 'part.import') await db.replaceAll('parts', S.parts);
   else if (t === 'part.delete') await db.del('parts', op.no);
-  else if (t === 'stock.batch') {
+  else if (t.startsWith('po.')) {
+    const rec = S.po.find((x) => x.id === (op.po ? op.po.id : op.id));
+    if (rec) await db.put('po', rec);
+    if (t === 'po.receive') await db.replaceAll('parts', S.parts);
+  } else if (t === 'stock.batch') {
     if (op.adjusts.length > 20) await db.replaceAll('parts', S.parts);
     else for (const a of op.adjusts) { const rec = S.parts.find((p) => p.no === a.no); if (rec) await db.put('parts', rec); }
     if (op.asm) { const rec = S.parts.find((p) => p.no === op.asm.no); if (rec) await db.put('parts', rec); }
@@ -310,4 +315,49 @@ export async function saveOpname(rackId, entries, skipped = 0) {
     note: `${counted} part dihitung, ${diff ? `${diff} selisih (+${plus} / −${minus})` : 'tidak ada selisih'}${skipped ? `, ${skipped} dilewati` : ''}` }));
   await commit({ type: 'stock.batch', adjusts, histories, rackOpname: { id: rackId, ts, by: S.user.username, counted, diff, skipped }, msg: `Opname Rak ${rackId}` });
   return { ok: true, counted, diff, plus, minus, low };
+}
+
+// ---------- Tahap 8: Purchase Order & penerimaan barang ----------
+// po: { no, supplier, note, lines: [{ no, qty }] }. Status: open → partial → closed (atau cancel bila ditutup tanpa penerimaan).
+export async function savePO(po) {
+  const no = String(po.no || '').trim(), supplier = String(po.supplier || '').trim();
+  if (!no) return { ok: false, error: 'No PO wajib diisi.' };
+  if (S.po.some((x) => x.no === no)) return { ok: false, error: 'No PO sudah dipakai.' };
+  if (!supplier) return { ok: false, error: 'Pemasok wajib diisi.' };
+  if (!po.lines.length) return { ok: false, error: 'PO minimal punya satu baris item.' };
+  const seen = new Set();
+  for (const l of po.lines) {
+    if (!S.parts.some((p) => p.no === l.no)) return { ok: false, error: `Item ${l.no} belum ada di daftar Part.` };
+    if (!Number.isInteger(l.qty) || l.qty < 1) return { ok: false, error: `Qty ${l.no} harus bilangan bulat, minimal 1.` };
+    if (seen.has(l.no)) return { ok: false, error: `Item ${l.no} muncul dua kali.` };
+    seen.add(l.no);
+  }
+  const rec = { id: uid(), no, supplier, date: new Date().toISOString().slice(0, 10), status: 'open', note: String(po.note || '').trim(), lines: po.lines.map((l) => ({ no: l.no, qty: l.qty, recv: 0 })) };
+  await commit({ type: 'po.upsert', po: rec, msg: `PO ${no} dibuat`, history: H('po_add', { no, name: supplier, delta: rec.lines.length, note: `${rec.lines.length} item · ${rec.lines.reduce((a, l) => a + l.qty, 0)} unit` }) });
+  return { ok: true };
+}
+
+// recvs: [{ no, qty }] — stok bertambah (status riwayat "Pembelian"), maksimal sebesar sisa pesanan.
+export async function receivePO(id, recvs) {
+  const po = S.po.find((x) => x.id === id);
+  if (!po || !(po.status === 'open' || po.status === 'partial')) return { ok: false, error: 'PO tidak ditemukan atau sudah ditutup.' };
+  if (!recvs.length) return { ok: false, error: 'Isi jumlah yang diterima.' };
+  const ts = new Date().toISOString(), adjusts = [], histories = [];
+  for (const r of recvs) {
+    const l = po.lines.find((x) => x.no === r.no), p = S.parts.find((x) => x.no === r.no);
+    if (!l || !p) return { ok: false, error: `Item ${r.no} tidak ada di PO.` };
+    const rest = l.qty - (Number(l.recv) || 0);
+    if (!Number.isInteger(r.qty) || r.qty < 1 || r.qty > rest) return { ok: false, error: `Jumlah ${r.no} harus bilangan bulat 1–${rest}.` };
+    adjusts.push({ no: r.no, delta: r.qty });
+    histories.push(H('stock_in', { ts, no: r.no, name: p.name, delta: r.qty, after: (Number(p.qty) || 0) + r.qty, loc: codeOf(p), reason: 'pembelian', kind: kindOf(p), status: histStatus({ action: 'stock_in', reason: 'pembelian', kind: kindOf(p) }), note: `PO ${po.no} · ${po.supplier}` }));
+  }
+  await commit({ type: 'po.receive', id, recvs, adjusts, histories, msg: `Terima PO ${po.no}` });
+  return { ok: true };
+}
+
+export async function closePO(id) {
+  const po = S.po.find((x) => x.id === id);
+  if (!po || !(po.status === 'open' || po.status === 'partial')) return { ok: false, error: 'PO tidak ditemukan atau sudah ditutup.' };
+  await commit({ type: 'po.close', id, msg: `PO ${po.no} ditutup`, history: H('po_close', { no: po.no, name: po.supplier, note: po.lines.some((l) => l.recv > 0) ? 'ditutup, sisa dibatalkan' : 'dibatalkan' }) });
+  return { ok: true };
 }
