@@ -1,4 +1,4 @@
-# Smart Warehouse — Lengkap (Tahap 1–7)
+# Smart Warehouse — Lengkap (Tahap 1–8)
 
 Aplikasi web statis (HTML/CSS/JS + IndexedDB + PWA). Data disimpan sebagai JSON di repo GitHub private.
 
@@ -7,8 +7,8 @@ Cara kerja: kerjakan butir pertama yang belum ✅, kirim **hanya file yang berub
 
 | # | Fitur | Status |
 |---|-------|--------|
-| 1 | Perhitungan MRP multi-level (kebutuhan bersih, saran produksi/beli) | ✅ Tahap 7 (versi awal: belum memperhitungkan PO / lead time) |
-| 2 | Pemasok, PO, penerimaan barang, status "sedang dipesan" (dihitung di MRP) | ⬜ |
+| 1 | Perhitungan MRP multi-level (kebutuhan bersih, saran produksi/beli) | ✅ Tahap 7; sejak Tahap 8 memperhitungkan PO (lead time belum) |
+| 2 | PO, penerimaan barang, status "sedang dipesan" (dihitung di MRP) | ✅ Tahap 8. Sisa: master pemasok (sekarang pemasok = teks bebas) |
 | 3 | Parameter per part: stok pengaman, lead time, MOQ, kelipatan order | ⬜ (sementara Stok Min dipakai sebagai stok pengaman) |
 | 4 | Work order / SPK: status, jatuh tempo, reservasi stok, scrap & yield | ⬜ |
 | 5 | Satuan ukur dan qty pecahan, konversi satuan beli/pakai | ⬜ |
@@ -20,6 +20,20 @@ Cara kerja: kerjakan butir pertama yang belum ✅, kirim **hanya file yang berub
 | 11 | Opsional: lot/serial, harga & nilai stok, ABC, notifikasi | ⬜ |
 
 Temuan review yang belum dikerjakan (bukan fitur): token & login hanya di sisi klien (butuh backend untuk keamanan nyata); stok dipotong ke 0 diam-diam bila dua perangkat offline mengeluarkan barang sama (`applyOp`); tidak ada pembatalan transaksi; geser rak tercatat di riwayat; `js/barcode.js` kemungkinan sisa lama; belum ada tes otomatis untuk `core.js`.
+
+## Letak file (repo aplikasi `warehouse-app`, publik)
+Letakkan file **persis di folder yang tertulis**; file bernama sama ditimpa. Repo data tidak perlu diunggah apa pun.
+
+| File | Letak di repo | Keterangan |
+|------|---------------|------------|
+| `README.md` | akar repo | ganti |
+| `sw.js` | akar repo | ganti (versi cache naik) |
+| `mrp.js` | folder `js/` | **baru** (Tahap 7) |
+| `po.js` | folder `js/` | **baru** (Tahap 8) |
+| `app.js`, `core.js`, `store.js`, `sync.js`, `db.js`, `report.js` | folder `js/` | ganti, hanya bila disertakan pada pengiriman |
+
+Setelah mengunggah: tunggu GitHub Pages selesai, lalu tutup dan buka lagi aplikasi agar versi baru dimuat.
+Di bawah ini hanya aturan kerja untuk AI: setiap pengiriman berisi file yang berubah saja, dan bagian ini dilengkapi dengan file barunya.
 
 ## Pasang (sekali, ±10 menit)
 
@@ -148,8 +162,17 @@ Alur: **Part → Gudang → Assembly → WIP → Gudang WIP → Assembly lanjuta
 - BOM diledakkan **multi-level** (produk jadi → WIP → part). Per item: `kebutuhan kotor + Stok Min − stok gudang − yang sedang di assembly = kurang`.
   Item yang punya BOM ditandai **Produksi**, item tanpa BOM ditandai **Beli**. Stok yang sama tidak dihitung dua kali walau dipakai banyak BOM.
 - Hanya membaca data: tidak ada perubahan skema atau commit baru. BOM melingkar dilaporkan, tidak dihitung.
-- Belum ada: PO / barang dipesan, lead time, ekspor hasil ke Excel (lihat tabel Status).
+- Belum ada: lead time dan ekspor hasil ke Excel (PO sudah dihitung sejak Tahap 8).
 - File: `js/mrp.js` (baru), `js/app.js` (menu), `sw.js` (cache v10).
+
+## Tahap 8: Purchase Order & penerimaan barang
+- Menu baru **PO** (lihat daftar: izin menu Part & BOM; buat/terima/tutup: izin *Ubah data*).
+- **PO baru**: no PO (terisi otomatis, boleh diubah), pemasok (teks; saran dari PO sebelumnya), baris item + qty, catatan. Item harus sudah ada di daftar Part.
+- **Terima barang**: buka PO → isi jumlah yang datang (boleh sebagian, maksimal sebesar sisa) → stok bertambah, riwayat tercatat sebagai *Masuk · Pembelian* dengan catatan `PO … · pemasok`. Status PO: Terbuka → Sebagian diterima → Selesai.
+- **Tutup / batalkan sisa**: sisa yang tidak akan datang tidak lagi dihitung sebagai "dipesan". PO tanpa penerimaan menjadi *Dibatalkan*.
+- **MRP** kini mengurangi kebutuhan dengan jumlah yang masih dipesan (kolom *Dipesan*, hanya untuk item yang dibeli).
+- Data baru: `data/po.json` di repo data, **dibuat otomatis** oleh aplikasi (tidak perlu diunggah). Database lokal naik ke versi 2 secara otomatis.
+- File: `js/po.js` (baru), `js/core.js`, `js/store.js`, `js/sync.js`, `js/db.js`, `js/mrp.js`, `js/report.js`, `js/app.js`, `sw.js`.
 
 ## Catatan penting
 - Setiap aksi langsung di-commit ke repo data. Tanda di kanan atas menunjukkan status sinkronisasi.
@@ -165,7 +188,7 @@ css/   themes.css  main.css
 js/    app.js  core.js  db.js  github.js  sync.js  store.js  ui.js
        search.js  map.js  dashboard.js  forms.js
        parts.js  bom.js  opname.js  sheets.js  xlsx.js
-       users.js  report.js  scanner.js  qr.js  mrp.js
+       users.js  report.js  scanner.js  qr.js  mrp.js  po.js
 icons/  templates/
 ```
 Data di repo private: `data/parts.json`, `racks.json`, `users.json`, `bom.json`, `history-YYYY-MM.json`.
