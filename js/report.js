@@ -9,7 +9,7 @@ export const LABEL = {
   asm_return: ['Terima assembly', 'in'], stock_in: ['Stok masuk', 'in'], stock_out: ['Stok keluar', 'out'], part_add: ['Part baru', 'chg'], part_edit: ['Ubah part', 'chg'],
   part_delete: ['Hapus part', 'out'], import_parts: ['Impor part', 'chg'], bom_import: ['Impor BOM', 'chg'], bom_delete: ['Hapus BOM', 'out'],
   rack_add: ['Rak baru', 'chg'], rack_move: ['Geser rak', 'chg'], rack_edit: ['Ubah rak', 'chg'], rack_delete: ['Hapus rak', 'out'],
-  bom_use: ['Produksi', 'out'], asm_send: ['Kirim assembly', 'chg'], bom_edit: ['Ubah BOM', 'chg'], po_add: ['PO baru', 'chg'], po_close: ['Tutup PO', 'chg'], opname_adjust: ['Opname: selisih', 'chg'], opname_done: ['Opname selesai', 'chg'],
+  bom_use: ['Produksi', 'out'], asm_send: ['Kirim assembly', 'chg'], bom_edit: ['Ubah BOM', 'chg'], po_add: ['PO baru', 'chg'], spk_add: ['SPK baru', 'chg'], spk_cancel: ['Batal SPK', 'chg'], asm_scrap: ['Scrap assembly', 'out'], po_close: ['Tutup PO', 'chg'], opname_adjust: ['Opname: selisih', 'chg'], opname_done: ['Opname selesai', 'chg'],
   user_add: ['User baru', 'chg'], user_edit: ['Ubah user', 'chg'], user_password: ['Ganti password', 'chg'], user_reset: ['Reset password', 'chg'],
 };
 const STATUS_OPTS = [['', 'Semua status'], ['in:pembelian', 'Masuk · Pembelian'], ['in:assembly', 'Masuk · Dari assembly'], ['out:assembly', 'Keluar · Ke assembly'],

@@ -11,6 +11,7 @@ export const PATHS = {
   users: 'data/users.json',
   bom: 'data/bom.json',
   po: 'data/po.json',
+  spk: 'data/spk.json',
 };
 
 export const ADMIN_PERMS = { dashboard: true, parts: true, users: true, report: true, stock: true };
@@ -173,6 +174,7 @@ export function kindOfPath(p) {
   if (p === PATHS.users) return 'users';
   if (p === PATHS.bom) return 'bom';
   if (p === PATHS.po) return 'po';
+  if (p === PATHS.spk) return 'spk';
   if (String(p).startsWith('data/history-')) return 'history';
   return null;
 }
@@ -184,6 +186,7 @@ export function targetsOf(op) {
   if (k === 'rack') t.push(PATHS.racks);
   if (k === 'user') t.push(PATHS.users);
   if (k === 'po') { t.push(PATHS.po); if (op.type === 'po.receive') t.push(PATHS.parts); }
+  if (k === 'spk') { t.push(PATHS.spk); if (op.type === 'spk.release' || op.type === 'spk.receive') t.push(PATHS.parts); }
   if (k === 'bom') {
     t.push(PATHS.bom);
     if (op.type === 'bom.upsert' && ((op.newParts && op.newParts.length) || op.output)) t.push(PATHS.parts);
@@ -233,7 +236,7 @@ export function applyOp(op, kind, items) {
         }
         if (op.reason === 'customer' && op.delta < 0) cur.sold = (Number(cur.sold) || 0) - op.delta; // total terjual (SOLD)
       }
-    } else if (op.type === 'stock.batch' || op.type === 'po.receive') {
+    } else if (op.type === 'stock.batch' || op.type === 'po.receive' || op.type === 'spk.release') {
       for (const a of op.adjusts) {
         const cur = items.find((x) => x.no === a.no);
         if (cur) cur.qty = Math.max(0, r3((Number(cur.qty) || 0) + a.delta));
@@ -242,6 +245,9 @@ export function applyOp(op, kind, items) {
         const o = ensureOutput(items, op.asm);
         o.inAsm = inAsmOf(o) + op.asm.units;
       }
+    } else if (op.type === 'spk.receive') { // hasil baik masuk gudang; baik + scrap keluar dari "di assembly"
+      const cur = items.find((x) => x.no === op.no);
+      if (cur) { cur.qty = r3((Number(cur.qty) || 0) + op.good); cur.inAsm = Math.max(0, inAsmOf(cur) - op.good - op.scrap); }
     } else if (op.type === 'part.ensure') {
       ensureOutput(items, op.output);
     } else if (op.type === 'part.delete') {
@@ -288,6 +294,14 @@ export function applyOp(op, kind, items) {
       for (const r of op.recvs) { const l = po.lines.find((x) => x.no === r.no); if (l) l.recv = r3((Number(l.recv) || 0) + r.qty); }
       po.status = po.lines.every((l) => (Number(l.recv) || 0) >= l.qty) ? 'closed' : 'partial';
     } else if (po && op.type === 'po.close') po.status = po.lines.some((l) => (Number(l.recv) || 0) > 0) ? 'closed' : 'cancel';
+  } else if (kind === 'spk') {
+    const w = items.find((x) => x.id === (op.spk ? op.spk.id : op.id));
+    if (op.type === 'spk.upsert') { if (w) Object.assign(w, op.spk); else items.push({ ...op.spk }); }
+    else if (w && op.type === 'spk.release') { w.status = 'released'; w.run = op.run; w.releasedAt = op.ts; }
+    else if (w && op.type === 'spk.receive') {
+      w.good = (w.good || 0) + op.good; w.scrap = (w.scrap || 0) + op.scrap;
+      w.status = w.good + w.scrap >= w.units ? 'done' : 'released';
+    } else if (w && op.type === 'spk.cancel') w.status = 'cancel';
   } else if (kind === 'users') {
     if (op.type === 'user.upsert') {
       const i = items.findIndex((x) => x.username === op.user.username);
@@ -325,5 +339,16 @@ export async function makeUser({ username, name, role = 'user', password, perms,
 export function onOrderMap(pos) {
   const m = new Map();
   for (const po of pos) if (po.status === 'open' || po.status === 'partial') for (const l of po.lines) m.set(l.no, (m.get(l.no) || 0) + r3(Math.max(0, l.qty - (Number(l.recv) || 0))));
+  return m;
+}
+
+// ---------- Bahan yang dicadangkan SPK berstatus Rencana (belum dipotong): Map no item → jumlah ----------
+export function reservedMap(spks, boms) {
+  const m = new Map();
+  for (const w of spks) {
+    if (w.status !== 'draft') continue;
+    const b = boms.find((x) => String(x.product_no) === String(w.productNo));
+    if (b) for (const l of b.lines) m.set(l.no, r3((m.get(l.no) || 0) + l.qty * w.units));
+  }
   return m;
 }

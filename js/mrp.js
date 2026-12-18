@@ -1,7 +1,7 @@
 // mrp.js — Tahap 7–9: perhitungan kebutuhan bahan (MRP) multi-level + ekspor Excel. Hanya membaca data, tidak mengubah apa pun.
 import { S, onChange } from './store.js';
 import { $, esc, toast, today } from './ui.js';
-import { kindOf, inAsmOf, minOf, onOrderMap, r3, uomOf, KIND_TAG } from './core.js';
+import { kindOf, inAsmOf, minOf, onOrderMap, reservedMap, r3, uomOf, KIND_TAG } from './core.js';
 import { writeWorkbook, downloadBytes } from './xlsx.js';
 
 const int = (v) => Math.max(0, Math.floor(Number(v) || 0));
@@ -13,7 +13,7 @@ const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') - n * 86400000).
 // Kurang = kebutuhan kotor + stok pengaman (Stok Min) − stok gudang − yang di assembly − yang sudah dipesan (PO).
 // Item ber-BOM → Produksi (diledakkan ke bawah); item tanpa BOM → Beli, jumlah pesan dibulatkan ke MOQ lalu kelipatan order.
 // Tanggal butuh diteruskan ke bawah (paling awal menang); "pesan sebelum" = tanggal butuh − lead time.
-export function mrpRun(demands, boms, parts, onOrder = new Map()) {
+export function mrpRun(demands, boms, parts, onOrder = new Map(), reserved = new Map()) {
   const pm = new Map(parts.map((p) => [String(p.no), p]));
   const bm = new Map(boms.map((b) => [String(b.product_no), b]));
   const gross = new Map(), level = new Map(), indeg = new Map(), due = new Map(), reach = new Set(), rows = [];
@@ -29,15 +29,16 @@ export function mrpRun(demands, boms, parts, onOrder = new Map()) {
     due.set(no, minDate(due.get(no) || '', d.due || ''));
     walk(no);
   }
+  for (const no of reserved.keys()) walk(String(no)); // bahan SPK Rencana ikut dihitung walau tanpa kebutuhan lain
   const q = [...reach].filter((n) => !indeg.get(n)); // urut level: induk diproses sebelum anak
   while (q.length) {
     const no = q.shift(), b = bm.get(no), p = pm.get(no), lv = level.get(no) || 0, dd = due.get(no) || '';
-    const g = gross.get(no) || 0, stock = p ? Number(p.qty) || 0 : 0, asm = p && b ? inAsmOf(p) : 0, safety = p ? minOf(p) : 0;
+    const res = reserved.get(no) || 0, g = r3((gross.get(no) || 0) + res), stock = p ? Number(p.qty) || 0 : 0, asm = p && b ? inAsmOf(p) : 0, safety = p ? minOf(p) : 0;
     const oo = b ? 0 : onOrder.get(no) || 0, net = r3(Math.max(0, g + safety - stock - asm - oo));
     const lead = p ? int(p.lead) : 0, moq = p ? num(p.moq) : 0, lot = p ? num(p.lot) : 0;
     let order = net;
     if (!b && net > 0) { if (moq && order < moq) order = moq; if (lot > 0) order = r3(Math.ceil(order / lot - 1e-9) * lot); }
-    rows.push({ no, name: p ? p.name : b ? b.product_name : '', spec: p ? p.spec || '' : '', uom: p ? uomOf(p) : 'pcs', kind: p ? kindOf(p) : b ? 'wip' : '', level: lv, gross: g, stock, asm, safety, oo, net,
+    rows.push({ no, name: p ? p.name : b ? b.product_name : '', spec: p ? p.spec || '' : '', uom: p ? uomOf(p) : 'pcs', kind: p ? kindOf(p) : b ? 'wip' : '', level: lv, gross: g, res, stock, asm, safety, oo, net,
       action: b ? 'produksi' : 'beli', unknown: !p, due: dd, lead, moq, lot, order, by: !b && net > 0 && dd ? addDays(dd, lead) : '' });
     if (b) for (const l of b.lines) {
       const c = String(l.no);
@@ -85,13 +86,13 @@ export function mountMrp(root) {
 
   function render() {
     const opts = S.bom.map((b) => `<option value="${esc(b.product_no)}">${esc(b.product_no)} · ${esc(b.product_name)}</option>`).join('');
-    const { rows, cyclic } = mrpRun(demands, S.bom, S.parts, onOrderMap(S.po));
+    const { rows, cyclic } = mrpRun(demands, S.bom, S.parts, onOrderMap(S.po), reservedMap(S.spk, S.bom));
     last = rows;
     const act = rows.filter((r) => r.net > 0), ok = rows.length - act.length;
     const actCell = (r) => (r.action === 'produksi' ? 'Produksi'
       : r.net ? `Beli <b>${r.order}</b>${r.order !== r.net ? ` <span class="muted">(kurang ${r.net})</span>` : ''}${r.by ? `<br><span class="muted" style="${r.by < today() ? 'color:#d33' : ''}">sebelum ${esc(r.by)}${r.by < today() ? ' · terlambat' : ''}</span>` : ''}` : 'Cukup');
     const tr = (r) => `<tr><td>${'— '.repeat(r.level)}<b>${esc(r.no)}</b> <span class="muted">${esc(r.name)} · ${esc(r.uom)}${KIND_TAG[r.kind] ? ' · ' + KIND_TAG[r.kind] : ''}${r.unknown ? ' · belum di daftar Part' : ''}</span></td>
-      <td>${r.gross}</td><td>${r.stock}${r.asm ? ` <span class="muted">(+${r.asm} di assembly)</span>` : ''}</td><td>${r.oo || '-'}</td><td>${r.safety || '-'}</td><td><b>${r.net}</b></td><td>${actCell(r)}</td></tr>`;
+      <td>${r.gross}${r.res ? ` <span class="muted">(${r.res} untuk SPK)</span>` : ''}</td><td>${r.stock}${r.asm ? ` <span class="muted">(+${r.asm} di assembly)</span>` : ''}</td><td>${r.oo || '-'}</td><td>${r.safety || '-'}</td><td><b>${r.net}</b></td><td>${actCell(r)}</td></tr>`;
     body.innerHTML = `<form class="form" id="mf" novalidate style="flex-direction:row;flex-wrap:wrap;align-items:flex-end;gap:8px">
         <label style="flex:2 1 200px;min-width:0">Produk / WIP<select name="no">${opts || '<option value="">(belum ada BOM)</option>'}</select></label>
         <label style="flex:1 1 80px;min-width:0">Jumlah<input name="qty" type="number" min="1" step="1" value="1"></label>

@@ -1,10 +1,10 @@
 // store.js — state aplikasi + aksi. Perubahan langsung terlihat (lokal), lalu masuk antrean sync.
-import { r3, isQty } from './core.js';
+import { r3, isQty, reservedMap } from './core.js';
 import * as db from './db.js';
 import * as sync from './sync.js';
 import { applyOp, uid, codeOf, clampRack, hashPassword, randomSalt, makeUser, bomCheck, kindOf, bomKind, inAsmOf, inReasonsFor, OUT_REASONS, REASON_SHORT, histStatus, bomCycle } from './core.js';
 
-export const S = { parts: [], racks: [], users: [], bom: [], po: [], user: null };
+export const S = { parts: [], racks: [], users: [], bom: [], po: [], spk: [], user: null };
 const subs = new Set();
 export const onChange = (fn) => { subs.add(fn); return () => subs.delete(fn); };
 export const emit = () => subs.forEach((f) => f());
@@ -14,6 +14,7 @@ export async function loadLocal() {
   S.racks = (await db.getAll('racks')).sort((a, b) => a.id.localeCompare(b.id));
   S.users = await db.getAll('users');
   S.po = await db.getAll('po');
+  S.spk = await db.getAll('spk');
   S.bom = (await db.getAll('bom')).sort((a, b) => String(a.product_no).localeCompare(String(b.product_no), undefined, { numeric: true }));
   if (S.user) {
     const u = S.users.find((x) => x.username === S.user.username);
@@ -25,7 +26,7 @@ const H = (action, fields = {}) => ({ id: uid(), ts: new Date().toISOString(), b
 
 async function commit(op) {
   op.msg = `${op.msg} (${S.user.username})`;
-  for (const kind of ['parts', 'racks', 'users', 'bom', 'po']) applyOp(op, kind, S[kind]);
+  for (const kind of ['parts', 'racks', 'users', 'bom', 'po', 'spk']) applyOp(op, kind, S[kind]);
   const t = op.type;
   if (t === 'rack.delete') await db.del('racks', op.id);
   else if (t === 'rack.upsert') await db.put('racks', S.racks.find((r) => r.id === op.rack.id));
@@ -36,7 +37,11 @@ async function commit(op) {
     if ((op.newParts && op.newParts.length) || op.output) await db.replaceAll('parts', S.parts);
   } else if (t === 'part.import') await db.replaceAll('parts', S.parts);
   else if (t === 'part.delete') await db.del('parts', op.no);
-  else if (t.startsWith('po.')) {
+  else if (t.startsWith('spk.')) {
+    const rec = S.spk.find((x) => x.id === (op.spk ? op.spk.id : op.id));
+    if (rec) await db.put('spk', rec);
+    if (t === 'spk.release' || t === 'spk.receive') await db.replaceAll('parts', S.parts);
+  } else if (t.startsWith('po.')) {
     const rec = S.po.find((x) => x.id === (op.po ? op.po.id : op.id));
     if (rec) await db.put('po', rec);
     if (t === 'po.receive') await db.replaceAll('parts', S.parts);
@@ -360,5 +365,61 @@ export async function closePO(id) {
   const po = S.po.find((x) => x.id === id);
   if (!po || !(po.status === 'open' || po.status === 'partial')) return { ok: false, error: 'PO tidak ditemukan atau sudah ditutup.' };
   await commit({ type: 'po.close', id, msg: `PO ${po.no} ditutup`, history: H('po_close', { no: po.no, name: po.supplier, note: po.lines.some((l) => l.recv > 0) ? 'ditutup, sisa dibatalkan' : 'dibatalkan' }) });
+  return { ok: true };
+}
+
+// ---------- Tahap 11: SPK (work order) assembly ----------
+// Status: draft (bahan dicadangkan) → released (bahan sudah keluar ke assembly) → done; draft bisa cancel.
+export async function saveSPK({ productNo, units, due, note }) {
+  const b = S.bom.find((x) => String(x.product_no) === String(productNo));
+  if (!b) return { ok: false, error: 'Pilih produk yang sudah punya BOM.' };
+  if (!Number.isInteger(units) || units < 1) return { ok: false, error: 'Jumlah unit harus bilangan bulat, minimal 1.' };
+  const day = new Date().toISOString().slice(0, 10), n = S.spk.filter((x) => x.date === day).length + 1;
+  const rec = { id: uid(), no: `SPK-${day.replaceAll('-', '')}-${n}`, date: day, productNo: b.product_no, productName: b.product_name, kind: bomKind(b), units, due: due || '', note: String(note || '').trim(), status: 'draft', good: 0, scrap: 0 };
+  await commit({ type: 'spk.upsert', spk: rec, msg: `SPK ${rec.no} dibuat`, history: H('spk_add', { no: rec.no, name: rec.productName, delta: units, note: `${units} unit ${rec.productNo}${rec.due ? ' · butuh ' + rec.due : ''}` }) });
+  return { ok: true };
+}
+
+// Rilis: potong bahan (cadangan SPK lain ikut diperhitungkan), hasilnya tercatat "sedang di assembly" dengan nomor run yang sama dengan SPK.
+export async function releaseSPK(id) {
+  const w = S.spk.find((x) => x.id === id), bom = w && S.bom.find((b) => String(b.product_no) === String(w.productNo));
+  if (!w || w.status !== 'draft') return { ok: false, error: 'SPK tidak ditemukan atau sudah dirilis.' };
+  if (!bom) return { ok: false, error: 'BOM produk ini sudah tidak ada.' };
+  const chk = bomCheck(bom, S.parts, w.units), res = reservedMap(S.spk.filter((x) => x.id !== id), S.bom);
+  if (chk.missing) return { ok: false, error: `${chk.missing} part belum ada di daftar Part.` };
+  const lack = chk.lines.filter((l) => l.need + (res.get(l.no) || 0) > l.stock);
+  if (lack.length) return { ok: false, error: `Bahan kurang (termasuk cadangan SPK lain): ${lack.slice(0, 3).map((l) => `${l.no} kurang ${r3(l.need + (res.get(l.no) || 0) - l.stock)}`).join(', ')}${lack.length > 3 ? ', …' : ''}` };
+  const ts = new Date().toISOString(), run = uid().slice(0, 8).toUpperCase(), adjusts = [], histories = [], low = [];
+  const note = `SPK ${w.no} · ${w.units} unit · ${bom.product_no}`;
+  for (const l of chk.lines) {
+    adjusts.push({ no: l.no, delta: -l.need });
+    histories.push(H('bom_use', { ts, no: l.no, name: l.part.name, delta: -l.need, after: r3(l.stock - l.need), loc: codeOf(l.part), reason: 'assembly', kind: kindOf(l.part), status: 'IN_ASSEMBLY', note, product: bom.product_name, productNo: bom.product_no, units: w.units, run }));
+    low.push(...crossedLow(l.part, l.stock, l.stock - l.need));
+  }
+  histories.push(H('asm_send', { ts, no: bom.product_no, name: bom.product_name, delta: w.units, kind: bomKind(bom), status: 'IN_ASSEMBLY', run, bomLines: bom.lines.map((l) => ({ no: l.no, qty: l.qty })), note: `SPK ${w.no} · ${w.units} unit dikerjakan di assembly · ${chk.lines.length} part dikirim` }));
+  await commit({ type: 'spk.release', id, run, ts, adjusts, histories, asm: { no: bom.product_no, name: bom.product_name, kind: bomKind(bom), units: w.units }, msg: `Rilis ${w.no}` });
+  return { ok: true, low };
+}
+
+// good: unit baik (masuk stok gudang); scrap: unit gagal (keluar dari assembly, tidak masuk stok). Total tidak boleh melebihi sisa.
+export async function receiveSPK(id, good, scrap) {
+  const w = S.spk.find((x) => x.id === id), out = w && S.parts.find((p) => p.no === w.productNo);
+  if (!w || w.status !== 'released') return { ok: false, error: 'SPK tidak ditemukan atau belum dirilis.' };
+  if (!out) return { ok: false, error: `Item hasil ${w.productNo} tidak ada di daftar Part.` };
+  if (![good, scrap].every((n) => Number.isInteger(n) && n >= 0)) return { ok: false, error: 'Hasil baik dan scrap harus bilangan bulat, minimal 0.' };
+  const rest = w.units - (w.good || 0) - (w.scrap || 0);
+  if (good + scrap < 1) return { ok: false, error: 'Isi hasil baik atau scrap.' };
+  if (good + scrap > rest) return { ok: false, error: `Maksimal ${rest} unit (sisa di assembly).` };
+  const ts = new Date().toISOString(), before = Number(out.qty) || 0, k = kindOf(out), histories = [];
+  if (good) histories.push(H('asm_return', { ts, no: out.no, name: out.name, delta: good, after: r3(before + good), loc: codeOf(out), reason: 'assembly', kind: k, status: histStatus({ action: 'asm_return', reason: 'assembly', kind: k }), note: `SPK ${w.no}`, run: w.run }));
+  if (scrap) histories.push(H('asm_scrap', { ts, no: out.no, name: out.name, delta: 0, after: r3(before + good), loc: codeOf(out), kind: k, status: 'ADJUSTED', note: `Scrap ${scrap} unit · SPK ${w.no}`, run: w.run }));
+  await commit({ type: 'spk.receive', id, no: out.no, good, scrap, histories, msg: `Terima ${w.no}: ${good} baik, ${scrap} scrap` });
+  return { ok: true };
+}
+
+export async function cancelSPK(id) {
+  const w = S.spk.find((x) => x.id === id);
+  if (!w || w.status !== 'draft') return { ok: false, error: 'Hanya SPK berstatus Rencana yang bisa dibatalkan.' };
+  await commit({ type: 'spk.cancel', id, msg: `SPK ${w.no} dibatalkan`, history: H('spk_cancel', { no: w.no, name: w.productName }) });
   return { ok: true };
 }

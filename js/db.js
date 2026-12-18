@@ -1,12 +1,13 @@
 // db.js — pembungkus IndexedDB (cache lokal + antrean sinkronisasi).
 
-const NAME = 'smart-warehouse', VERSION = 2;
+const NAME = 'smart-warehouse', VERSION = 3;
 const STORES = {
   parts: { keyPath: 'no' },
   racks: { keyPath: 'id' },
   users: { keyPath: 'username' },
   bom: { keyPath: 'id' },
   po: { keyPath: 'id' },
+  spk: { keyPath: 'id' },
   queue: { keyPath: 'qid', autoIncrement: true },
   meta: { keyPath: 'k' },
 };
