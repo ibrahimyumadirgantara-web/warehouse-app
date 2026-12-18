@@ -1,4 +1,4 @@
-# Smart Warehouse — Lengkap (Tahap 1–8)
+# Smart Warehouse — Lengkap (Tahap 1–9)
 
 Aplikasi web statis (HTML/CSS/JS + IndexedDB + PWA). Data disimpan sebagai JSON di repo GitHub private.
 
@@ -7,9 +7,9 @@ Cara kerja: kerjakan butir pertama yang belum ✅, kirim **hanya file yang berub
 
 | # | Fitur | Status |
 |---|-------|--------|
-| 1 | Perhitungan MRP multi-level (kebutuhan bersih, saran produksi/beli) | ✅ Tahap 7; sejak Tahap 8 memperhitungkan PO (lead time belum) |
+| 1 | Perhitungan MRP multi-level (kebutuhan bersih, saran produksi/beli) | ✅ Tahap 7; PO sejak Tahap 8; lead time, MOQ, kelipatan, ekspor Excel sejak Tahap 9 |
 | 2 | PO, penerimaan barang, status "sedang dipesan" (dihitung di MRP) | ✅ Tahap 8. Sisa: master pemasok (sekarang pemasok = teks bebas) |
-| 3 | Parameter per part: stok pengaman, lead time, MOQ, kelipatan order | ⬜ (sementara Stok Min dipakai sebagai stok pengaman) |
+| 3 | Parameter per part: stok pengaman, lead time, MOQ, kelipatan order | ✅ Tahap 9 (form part + MRP). Sisa: kolom Excel impor/ekspor part & template; stok pengaman = Stok Min |
 | 4 | Work order / SPK: status, jatuh tempo, reservasi stok, scrap & yield | ⬜ |
 | 5 | Satuan ukur dan qty pecahan, konversi satuan beli/pakai | ⬜ |
 | 6 | Revisi & status BOM (draf/aktif, tanggal berlaku) | ⬜ |
@@ -21,6 +21,15 @@ Cara kerja: kerjakan butir pertama yang belum ✅, kirim **hanya file yang berub
 
 Temuan review yang belum dikerjakan (bukan fitur): token & login hanya di sisi klien (butuh backend untuk keamanan nyata); stok dipotong ke 0 diam-diam bila dua perangkat offline mengeluarkan barang sama (`applyOp`); tidak ada pembatalan transaksi; geser rak tercatat di riwayat; `js/barcode.js` kemungkinan sisa lama; belum ada tes otomatis untuk `core.js`.
 
+## Tahap 9: Parameter part, ekspor MRP, perbaikan form PO
+- **Form PO**: baris item dan qty kini muat tanpa digeser (kolom qty lebar tetap, kolom item menyesuaikan).
+- **Parameter perencanaan per part** (form Part → bagian bawah Stok minimum): **Lead time (hari)**, **MOQ**, **Kelipatan order**. Kosong/0 = tidak dipakai. Tersimpan di `parts.json` sebagai `lead`, `moq`, `lot`.
+- **MRP**: input *Butuh tanggal* (opsional) per kebutuhan; tanggal diteruskan ke part di bawahnya (yang paling awal menang). Item beli menampilkan **jumlah yang disarankan** (kurang → naik ke MOQ → dibulatkan ke kelipatan) dan **pesan sebelum** = tanggal butuh − lead time (merah bila sudah lewat).
+- **Item sama dari banyak produk/BOM digabung jadi satu baris**; kebutuhan dijumlahkan, dan stok/PO/stok min hanya dikurangkan sekali. Satu item tampil di level terdalamnya.
+- **Ekspor Excel** (tombol di menu MRP): lembar *Pembelian* (siap cetak untuk purchasing: kebutuhan, kurang, jumlah dipesan, pesan sebelum, kolom Pemasok & Catatan kosong), *Produksi*, dan *Rincian* (semua item).
+- Belum: kolom Lead/MOQ/Kelipatan di Excel impor/ekspor part (template lama tetap bisa dipakai; nilainya tidak berubah saat impor tanpa kolom itu).
+- File: `js/mrp.js`, `js/po.js`, `js/forms.js`, `js/core.js`, `sw.js` (cache v12), `README.md`.
+
 ## Letak file (repo aplikasi `warehouse-app`, publik)
 Letakkan file **persis di folder yang tertulis**; file bernama sama ditimpa. Repo data tidak perlu diunggah apa pun.
 
@@ -30,7 +39,7 @@ Letakkan file **persis di folder yang tertulis**; file bernama sama ditimpa. Rep
 | `sw.js` | akar repo | ganti (versi cache naik) |
 | `mrp.js` | folder `js/` | **baru** (Tahap 7) |
 | `po.js` | folder `js/` | **baru** (Tahap 8) |
-| `app.js`, `core.js`, `store.js`, `sync.js`, `db.js`, `report.js` | folder `js/` | ganti, hanya bila disertakan pada pengiriman |
+| `app.js`, `core.js`, `store.js`, `sync.js`, `db.js`, `report.js`, `forms.js` | folder `js/` | ganti, hanya bila disertakan pada pengiriman |
 
 Setelah mengunggah: tunggu GitHub Pages selesai, lalu tutup dan buka lagi aplikasi agar versi baru dimuat.
 Di bawah ini hanya aturan kerja untuk AI: setiap pengiriman berisi file yang berubah saja, dan bagian ini dilengkapi dengan file barunya.
@@ -162,7 +171,7 @@ Alur: **Part → Gudang → Assembly → WIP → Gudang WIP → Assembly lanjuta
 - BOM diledakkan **multi-level** (produk jadi → WIP → part). Per item: `kebutuhan kotor + Stok Min − stok gudang − yang sedang di assembly = kurang`.
   Item yang punya BOM ditandai **Produksi**, item tanpa BOM ditandai **Beli**. Stok yang sama tidak dihitung dua kali walau dipakai banyak BOM.
 - Hanya membaca data: tidak ada perubahan skema atau commit baru. BOM melingkar dilaporkan, tidak dihitung.
-- Belum ada: lead time dan ekspor hasil ke Excel (PO sudah dihitung sejak Tahap 8).
+- Ekspor Excel, lead time, MOQ, dan kelipatan: lihat Tahap 9.
 - File: `js/mrp.js` (baru), `js/app.js` (menu), `sw.js` (cache v10).
 
 ## Tahap 8: Purchase Order & penerimaan barang
