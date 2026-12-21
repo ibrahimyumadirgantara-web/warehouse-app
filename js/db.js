@@ -12,6 +12,16 @@ const STORES = {
   meta: { keyPath: 'k' },
 };
 
+// Pesan yang tampil bila pembaruan database tertahan tab/jendela lama (tanpa ini halaman tampak kosong).
+function notice(msg) {
+  try {
+    let el = document.getElementById('dbnotice');
+    if (!msg) { if (el) el.remove(); return; }
+    if (!el) { el = document.createElement('div'); el.id = 'dbnotice'; el.style.cssText = 'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;background:#0f141b;color:#e6edf3;font:16px/1.5 system-ui,sans-serif;z-index:9999'; document.body.appendChild(el); }
+    el.textContent = msg;
+  } catch { /* abaikan */ }
+}
+
 let dbp;
 export function open() {
   if (dbp) return dbp;
@@ -23,7 +33,13 @@ export function open() {
         if (!db.objectStoreNames.contains(n)) db.createObjectStore(n, o);
       }
     };
-    r.onsuccess = () => resolve(r.result);
+    r.onblocked = () => notice('Pembaruan aplikasi tertahan: masih ada tab atau jendela lain aplikasi ini yang terbuka. Tutup semuanya (termasuk aplikasi terpasang), lalu muat ulang halaman ini.');
+    r.onsuccess = () => {
+      const d = r.result;
+      d.onversionchange = () => { d.close(); dbp = null; location.reload(); }; // tab ini tidak menghalangi pembaruan di tab lain
+      notice('');
+      resolve(d);
+    };
     r.onerror = () => reject(r.error);
   });
   return dbp;
