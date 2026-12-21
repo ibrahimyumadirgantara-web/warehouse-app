@@ -4,7 +4,7 @@ import * as gh from './github.js';
 import * as sync from './sync.js';
 import * as store from './store.js';
 import { S } from './store.js';
-import { can, isAdmin, hashPassword, lowParts } from './core.js';
+import { can, canView, isAdmin, hashPassword, lowParts } from './core.js';
 import { $, $$, esc, icon, logoSvg, modal, toast } from './ui.js';
 import { mountDashboard } from './dashboard.js';
 import { mountParts } from './parts.js';
@@ -38,16 +38,16 @@ addEventListener('resize', applyLayout);
 const VIEWS = {
   dashboard: { label: 'Dashboard', icon: 'dashboard', perm: 'dashboard', mount: mountDashboard },
   parts: { label: 'Part & BOM', icon: 'box', perm: 'parts', mount: mountParts },
-  spk: { label: 'SPK', icon: 'move', perm: 'parts', mount: mountSpk },
-  po: { label: 'PO', icon: 'file', perm: 'parts', mount: mountPo },
-  mrp: { label: 'MRP', icon: 'swap', perm: 'parts', mount: mountMrp },
+  spk: { label: 'SPK', icon: 'move', area: 'spk', mount: mountSpk },
+  po: { label: 'PO', icon: 'file', area: 'po', mount: mountPo },
+  mrp: { label: 'MRP', icon: 'swap', area: 'mrp', mount: mountMrp },
   users: { label: 'User', icon: 'users', admin: true, mount: mountUsers },
   report: { label: 'Riwayat', icon: 'history', perm: 'report', mount: mountReport },
 };
 
 // ---------- Rangka utama ----------
 function renderShell() {
-  const items = Object.entries(VIEWS).filter(([, v]) => (v.admin ? isAdmin(S.user) : can(S.user, v.perm)));
+  const items = Object.entries(VIEWS).filter(([, v]) => (v.admin ? isAdmin(S.user) : v.area ? canView(S.user, v.area) : can(S.user, v.perm)));
   if (!items.length) { app.innerHTML = '<div class="stub"><div><h2>Tidak ada akses</h2><p>Akun ini belum diberi akses menu apa pun. Hubungi admin.</p></div></div>'; return; }
   if (!items.some(([k]) => k === current)) current = items[0][0];
   app.innerHTML = `<div id="shell">

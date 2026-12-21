@@ -235,7 +235,8 @@ export async function saveUser(user, isNew) {
     if (wasAdmin && !willBeAdmin && activeAdmins().length <= 1) return { ok: false, error: 'Harus ada minimal satu admin yang aktif.' };
     if (username === S.user.username && !willBeAdmin) return { ok: false, error: 'Anda tidak bisa menurunkan atau menonaktifkan akun Anda sendiri.' };
   }
-  const perms = { dashboard: !!user.perms.dashboard, parts: !!user.perms.parts, report: !!user.perms.report, stock: !!user.perms.stock, users: false };
+  const perms = { dashboard: !!user.perms.dashboard, parts: !!user.perms.parts, report: !!user.perms.report, users: false };
+  for (const k of ['part', 'stock', 'bom', 'po', 'spk', 'mrp']) { const v = user.perms[k]; perms[k] = v === 'edit' || v === true ? 'edit' : v === 'view' ? 'view' : false; }
   let rec;
   if (isNew) {
     if (String(user.password || '').length < 6) return { ok: false, error: 'Password awal minimal 6 karakter.' };

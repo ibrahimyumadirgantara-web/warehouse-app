@@ -1,4 +1,5 @@
 // parts.js — menu "Part & BOM": tab Part (daftar, impor/ekspor Excel) dan tab BOM.
+import { canEdit as ce } from './core.js';
 import { uomOf } from './core.js';
 import { S, onChange, importParts } from './store.js';
 import { can, isAdmin, isLow, minOf, lowParts, kindOf, KIND_TAG, inAsmOf } from './core.js';
@@ -19,7 +20,7 @@ export function errorList(errors, max = 8) {
 
 function partTab(acts, body) {
   let filter = '', shown = 300, lowOnly = false, kindF = 'all';
-  const canEdit = can(S.user, 'stock');
+  const canEdit = ce(S.user, 'part'), canStock = ce(S.user, 'stock');
   acts.innerHTML = `<div class="filter">${icon('search')}<input id="pfilter" type="search" placeholder="Filter part…" aria-label="Filter part" autocomplete="off"></div>
     ${canEdit ? `<button class="btn small" id="imp">${icon('upload')}Impor Excel</button>` : ''}
     <select id="kindf" aria-label="Filter jenis item"><option value="all">Semua jenis</option><option value="part">Part (komponen)</option><option value="wip">WIP</option><option value="jadi">Produk jadi</option></select>
@@ -58,10 +59,10 @@ function partTab(acts, body) {
   body.addEventListener('click', (e) => {
     if (e.target.closest('#more')) { shown += 300; render(); return; }
     const row = e.target.closest('.trow.click');
-    if (row) (canEdit ? openStock : openItemDetail)(row.dataset.no); // non-editor: lihat detail saja
+    if (row) (canStock ? openStock : openItemDetail)(row.dataset.no); // non-editor: lihat detail saja
   });
   body.addEventListener('keydown', (e) => {
-    if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('click')) { e.preventDefault(); (canEdit ? openStock : openItemDetail)(e.target.dataset.no); }
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('click')) { e.preventDefault(); (canStock ? openStock : openItemDetail)(e.target.dataset.no); }
   });
 
   acts.querySelector('#exp').onclick = () => {

@@ -1,4 +1,5 @@
 // dashboard.js — pencarian (part & produk BOM) + denah rak (70) + daftar hasil (30).
+import { canEdit as ce } from './core.js';
 import { uomOf } from './core.js';
 import { S, onChange, saveRack, deleteRack } from './store.js';
 import { codeOf, can, isAdmin, nextRackId, findFreeSpot, MAX_DIM, bomCheck, isLow, minOf, kindOf, KIND_TAG, bomKind, inAsmOf, invStatus, STATUS_TEXT } from './core.js';
@@ -15,7 +16,7 @@ const opts = (n, sel) => Array.from({ length: n }, (_, i) => `<option value="${i
 export function mountDashboard(root) {
   let q = '', selected = null, edit = false, shown = 200, timer = null;
   let activeBom = null, units = 1, lowOnly = false; // mode produk: tampilkan semua part sebuah BOM
-  const admin = isAdmin(S.user), canStock = can(S.user, 'stock');
+  const admin = isAdmin(S.user), canStock = ce(S.user, 'stock'), canPart = ce(S.user, 'part'), canBom = ce(S.user, 'bom');
   let scope = SCOPES.some(([k]) => k === localStorage.getItem('swl.scope')) ? localStorage.getItem('swl.scope') : 'all'; // cakupan pencarian
   const PLACEHOLDER = { all: 'Cari part, WIP, produk, atau lokasi (mis. A13)', part: 'Cari part (komponen) atau lokasi', bom: 'Cari produk / BOM', wip: 'Cari WIP (setengah jadi)', jadi: 'Cari produk jadi' };
 
@@ -37,7 +38,7 @@ export function mountDashboard(root) {
       <div class="panel list-panel">
         <div class="list-head"><span id="count" aria-live="polite"></span>
           <button class="btn small" id="lowbtn" hidden></button>
-          ${canStock ? `<button class="btn small" id="addpart">${icon('plus')}Part baru</button>` : ''}</div>
+          ${canPart ? `<button class="btn small" id="addpart">${icon('plus')}Part baru</button>` : ''}</div>
         <ul class="list" id="list"></ul>
       </div>
     </div></section>`;
@@ -123,7 +124,7 @@ export function mountDashboard(root) {
     $('#count', root).textContent = `${bom.lines.length} part untuk ${bom.product_name}`;
     list.innerHTML = `<li class="bomhead">
         <div class="bh-title"><b>${esc(bom.product_name)}</b><span class="muted">${esc(bom.product_no)} · ${bom.lines.length} part · hasil <span class="ktag ${k}">${KIND_TAG[k]}</span></span></div>
-        <div class="bh-top"><button class="btn small" id="bback">‹ Kembali</button>${canStock ? '<button class="btn small" id="bedit">Edit BOM</button><button class="btn small" id="brecv">Terima hasil</button>' : ''}</div>
+        <div class="bh-top"><button class="btn small" id="bback">‹ Kembali</button>${canBom ? '<button class="btn small" id="bedit">Edit BOM</button>' : ''}${canStock ? '<button class="btn small" id="brecv">Terima hasil</button>' : ''}</div>
         <p class="bh-out" id="bout"></p>
         <div class="bh-ctl"><label class="bh-units">Jumlah produksi
             <span class="ustep"><button type="button" data-ustep="-1" aria-label="Kurangi jumlah">−</button><input id="bunits" type="number" inputmode="numeric" min="1" step="1" value="${units}"><button type="button" data-ustep="1" aria-label="Tambah jumlah">+</button></span></label>
@@ -168,13 +169,13 @@ export function mountDashboard(root) {
     $('#count', root).textContent = bits.join(' · ') || '0 BOM';
     const empty = { part: 'Belum ada part (komponen).', bom: 'Belum ada BOM. Impor lewat Part & BOM → BOM.', wip: 'Belum ada WIP. Item WIP muncul saat BOM dikirim ke assembly, atau ubah Jenis sebuah item menjadi WIP.', jadi: 'Belum ada produk jadi. Atur hasil sebuah BOM menjadi “Produk jadi” lewat Edit BOM.' };
     if (!S.parts.length && !S.bom.length) {
-      list.innerHTML = `<li class="empty"><b>Belum ada part</b><span>${canStock ? 'Ketuk “Part baru” untuk menambahkan part pertama.' : 'Minta admin menambahkan part.'}</span></li>`;
+      list.innerHTML = `<li class="empty"><b>Belum ada part</b><span>${canPart ? 'Ketuk “Part baru” untuk menambahkan part pertama.' : 'Minta admin menambahkan part.'}</span></li>`;
     } else if (lowOnly && !res.length) {
       list.innerHTML = '<li class="empty"><b>Tidak ada part dengan stok rendah</b><span>Semua stok di atas batas minimum.</span></li>';
     } else if (!res.length && !boms.length) {
       list.innerHTML = q
         ? `<li class="empty"><b>Tidak ada hasil untuk “${esc(q)}”</b><span>Coba no item, nama, atau kode lokasi seperti A13.${scope !== 'all' ? ' Atau ganti cakupan ke Semua.' : ''}</span>
-        ${canStock && scope !== 'bom' ? '<button class="btn small" id="addq" style="align-self:flex-start;margin-top:6px">Tambah part dengan no item ini</button>' : ''}</li>`
+        ${canPart && scope !== 'bom' ? '<button class="btn small" id="addq" style="align-self:flex-start;margin-top:6px">Tambah part dengan no item ini</button>' : ''}</li>`
         : `<li class="empty"><b>Kosong</b><span>${esc(empty[scope] || '')}</span></li>`;
     } else {
       list.innerHTML = (boms.length ? `<li class="seclabel">${scope === 'bom' ? 'BOM (resep produk)' : 'Produk (BOM)'}</li>${boms.slice(0, 50).map(prodCard).join('')}${res.length ? `<li class="seclabel">${scope === 'all' ? 'Stok di gudang' : { part: 'Part', wip: 'WIP', jadi: 'Produk jadi' }[scope]}</li>` : ''}` : '') +
@@ -269,7 +270,7 @@ export function mountDashboard(root) {
     }
   });
 
-  if (canStock) {
+  if (canPart) {
     $('#addpart', root).onclick = () => openPartForm(null, {
       onSaved: (no, isNew) => { if (isNew) { setQuery(no); selected = no; refresh(); } },
     });

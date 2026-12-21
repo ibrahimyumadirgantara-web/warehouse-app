@@ -20,6 +20,29 @@ export const DEFAULT_PERMS = { dashboard: true, parts: true, users: false, repor
 export const can = (u, k) => !!u && (u.role === 'admin' || !!(u.perms && u.perms[k]));
 export const isAdmin = (u) => !!u && u.role === 'admin';
 
+// ---------- Hak akses per area (Tahap 12) ----------
+// perms[area] = 'edit' (ubah) | 'view' (lihat) | false. Akun lama (kunci belum ada) mengikuti izin lama:
+// menu Part & BOM = boleh lihat, "ubah data" = boleh ubah. Admin selalu penuh. [key, label, punya level "Lihat"]
+export const AREAS = [['part', 'Part: tambah/ubah, impor Excel', true], ['stock', 'Stok: masuk/keluar, opname', false], ['bom', 'BOM: ubah, impor', true],
+  ['po', 'PO & penerimaan barang', true], ['spk', 'SPK assembly', true], ['mrp', 'MRP', true]];
+export function level(u, area) {
+  if (!u) return 0;
+  if (u.role === 'admin') return 2;
+  const p = u.perms || {}, v = p[area];
+  if (v === 'edit' || v === true) return 2;
+  if (v === 'view') return 1;
+  if (v === false || v === 'none') return 0;
+  return p.parts ? (p.stock ? 2 : 1) : 0; // akun lama
+}
+export const canView = (u, area) => level(u, area) >= 1;
+export const canEdit = (u, area) => level(u, area) >= 2;
+export const ROLE_PRESETS = {
+  gudang: { label: 'Gudang', perms: { dashboard: true, parts: true, report: true, part: 'view', stock: 'edit', bom: 'view', po: 'edit', spk: 'view', mrp: 'view' } },
+  purchasing: { label: 'Purchasing', perms: { dashboard: true, parts: true, report: false, part: 'view', stock: false, bom: 'view', po: 'edit', spk: 'view', mrp: 'view' } },
+  produksi: { label: 'Produksi', perms: { dashboard: true, parts: true, report: false, part: 'view', stock: false, bom: 'view', po: 'view', spk: 'edit', mrp: 'view' } },
+  viewer: { label: 'Hanya lihat', perms: { dashboard: true, parts: true, report: true, part: 'view', stock: false, bom: 'view', po: 'view', spk: 'view', mrp: 'view' } },
+};
+
 export const uid = () =>
   (globalThis.crypto && crypto.randomUUID)
     ? crypto.randomUUID()

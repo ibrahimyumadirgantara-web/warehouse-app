@@ -1,14 +1,14 @@
 // spk.js — Tahap 11: SPK (work order) assembly. Rencana → Rilis (bahan keluar ke assembly) → Terima hasil (baik + scrap) → Selesai.
 import { S, onChange, saveSPK, releaseSPK, receiveSPK, cancelSPK } from './store.js';
 import { $, esc, modal, toast, today, confirmDialog } from './ui.js';
-import { can, bomCheck, reservedMap, uomOf, r3 } from './core.js';
+import { canEdit as canEditArea, bomCheck, reservedMap, uomOf, r3 } from './core.js';
 
 const ST = { draft: 'Rencana', released: 'Di assembly', done: 'Selesai', cancel: 'Dibatalkan' };
 const isOpen = (w) => w.status === 'draft' || w.status === 'released';
 const TBL = 'style="width:100%;border-collapse:collapse;font-size:14px"';
 
 export function mountSpk(root) {
-  const canEdit = can(S.user, 'stock');
+  const canEdit = canEditArea(S.user, 'spk');
   root.innerHTML = `<section class="pv"><div class="pv-top"><h2 class="ptitle">SPK Assembly</h2>
     <div class="pv-acts" style="justify-content:flex-end">${canEdit ? '<button class="btn small primary" id="newspk">SPK baru</button>' : ''}</div></div>
     <div class="pv-body panel" id="sbody"></div></section>`;

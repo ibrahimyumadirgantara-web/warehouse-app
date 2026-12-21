@@ -1,4 +1,5 @@
 // bom.js — tab BOM: daftar produk, detail kebutuhan vs stok, impor/ekspor Excel.
+import { canEdit as ce } from './core.js';
 import { S, saveBom, deleteBom, editBom } from './store.js';
 import { can, isAdmin, bomCheck, bomKind, KIND_TAG, inAsmOf } from './core.js';
 import { useBom, openPartForm, receiveBom } from './forms.js';
@@ -22,7 +23,7 @@ function buildable(bom) {
 }
 
 export function bomTab(acts, body) {
-  const canEdit = can(S.user, 'stock');
+  const canEdit = ce(S.user, 'bom');
   acts.innerHTML = `${canEdit ? `<button class="btn small" id="imp">${icon('upload')}Impor BOM</button>` : ''}
     <button class="btn small" id="expall">${icon('download')}Ekspor semua</button>
     ${canEdit ? `<button class="btn small" id="tpl">${icon('file')}Template</button>` : ''}`;

@@ -1,4 +1,5 @@
 // forms.js — dialog bersama: ubah stok dan tambah/edit/hapus part (dipakai Dashboard dan Part & BOM).
+import { canEdit as ce } from './core.js';
 import { isQty, r3, uomOf } from './core.js';
 import { S, adjustStock, savePart, deletePart, consumeBom, ensureBomOutput } from './store.js';
 import { codeOf, can, isAdmin, bomCheck, kindOf, KIND_TAG, KIND_LABEL, bomKind, inAsmOf, inReasonsFor, OUT_REASONS, invStatus, STATUS_TEXT, histEnds, histStatus, bomOfItem, whereUsed, traceTree } from './core.js';
@@ -36,7 +37,7 @@ export function openStock(no, preset = {}) {
         ${canLoc ? `<div class="grid3" id="locrow"><label>Simpan di rak<select name="lrack"><option value="">— nanti saja —</option>${S.racks.map((r) => `<option value="${esc(r.id)}">Rak ${esc(r.id)}</option>`).join('')}</select></label>
           <label>Kolom<select name="lcol" disabled></select></label><label>Baris<select name="lrow" disabled></select></label></div>` : ''}
         <p class="preview">Stok setelah disimpan: <b id="after"></b></p><p class="err" id="serr" role="alert"></p></form>`,
-    footer: `<button class="btn" id="detailbtn" style="margin-right:auto">Detail</button>${can(S.user, 'stock') ? '<button class="btn" id="editpart">Edit</button>' : ''}<button class="btn" data-close>Batal</button><button class="btn primary" id="ssave">Simpan</button>`,
+    footer: `<button class="btn" id="detailbtn" style="margin-right:auto">Detail</button>${ce(S.user, 'part') ? '<button class="btn" id="editpart">Edit</button>' : ''}<button class="btn" data-close>Batal</button><button class="btn primary" id="ssave">Simpan</button>`,
   });
   const amt = m.$('#amt'), reasonSel = m.$('#reason');
   const val = () => Number(amt.value);
@@ -130,7 +131,7 @@ function traceHtml(n, root = true) {
 export function openItemDetail(no) {
   const p = S.parts.find((x) => x.no === no);
   if (!p) return;
-  const k = kindOf(p), asm = inAsmOf(p), qty = Number(p.qty) || 0, canEdit = can(S.user, 'stock');
+  const k = kindOf(p), asm = inAsmOf(p), qty = Number(p.qty) || 0, cs = ce(S.user, 'stock'), cp = ce(S.user, 'part');
   const own = bomOfItem(S.bom, p.no), used = whereUsed(S.bom, p.no), tree = own ? traceTree(p.no, S.bom, S.parts) : null;
   const kv = (l, v) => `<div class="kv"><span class="muted">${l}</span><span>${v}</span></div>`;
   const m = modal({
@@ -142,20 +143,17 @@ export function openItemDetail(no) {
         ${k || asm ? kv('Sedang assembly', `<b class="${asm ? 'asmc' : ''}">${asm} unit</b>`) : ''}
         ${Number(p.sold) > 0 ? kv('Terjual (SOLD) total', `<b>${Number(p.sold)}</b>`) : ''}${Number(p.min) > 0 ? kv('Stok minimum', Number(p.min)) : ''}
       </div>
-      ${canEdit ? `<div class="dact"><button class="btn small" id="dstock">Ubah stok</button><button class="btn small" id="dedit">Edit item</button>
-        ${k ? '<button class="btn small" id="dsend">Kirim ke assembly</button>' : ''}${k && asm ? '<button class="btn small" id="drecv">Terima dari assembly</button>' : ''}</div>` : ''}
+      ${cs || cp ? `<div class="dact">${cs ? '<button class="btn small" id="dstock">Ubah stok</button>' : ''}${cp ? '<button class="btn small" id="dedit">Edit item</button>' : ''}${cs && k ? '<button class="btn small" id="dsend">Kirim ke assembly</button>' : ''}${cs && k && asm ? '<button class="btn small" id="drecv">Terima dari assembly</button>' : ''}</div>` : ''}
       ${tree && tree.children.length ? `<p class="section-title">Tersusun dari — ${esc(own.product_name)} (per 1 unit)</p>${traceHtml(tree)}` : ''}
       ${used.length ? `<p class="section-title">Dipakai di BOM</p><ul class="usedin">${used.map((b) => `<li><span class="ktag ${b.kind === 'jadi' ? 'jadi' : 'wip'}">${KIND_TAG[b.kind === 'jadi' ? 'jadi' : 'wip']}</span> ${esc(b.product_name)} <span class="muted">${esc(b.product_no)} · ${(b.lines.find((l) => l.no === p.no) || {}).qty} per unit</span></li>`).join('')}</ul>` : ''}
       <p class="section-title">Riwayat item (3 bulan terakhir)</p><div id="ihist" class="ihist"><span class="muted">Memuat…</span></div>`,
     footer: '<button class="btn primary" data-close>Tutup</button>',
   });
   const go = (fn) => () => { m.close(); fn(); };
-  if (canEdit) {
-    m.$('#dstock').onclick = go(() => openStock(no));
-    m.$('#dedit').onclick = go(() => openPartForm(p));
-    if (k) m.$('#dsend').onclick = go(() => openStock(no, { mode: 'out', reason: 'assembly' }));
-    if (k && asm) m.$('#drecv').onclick = go(() => openStock(no, { mode: 'in', reason: 'assembly' }));
-  }
+  if (cs) m.$('#dstock').onclick = go(() => openStock(no));
+  if (cp) m.$('#dedit').onclick = go(() => openPartForm(p));
+  if (cs && k) m.$('#dsend').onclick = go(() => openStock(no, { mode: 'out', reason: 'assembly' }));
+  if (cs && k && asm) m.$('#drecv').onclick = go(() => openStock(no, { mode: 'in', reason: 'assembly' }));
   Promise.all(monthsBack(3).map((mo) => sync.loadHistory(mo))).then((res) => {
     const box = m.$('#ihist');
     if (!box || !box.isConnected) return;

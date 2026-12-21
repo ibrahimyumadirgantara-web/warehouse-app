@@ -1,14 +1,14 @@
 // po.js — Tahap 8: Purchase Order (PO) dan penerimaan barang. PO terbuka dihitung sebagai "dipesan" di menu MRP.
 import { S, onChange, savePO, receivePO, closePO } from './store.js';
 import { $, esc, modal, toast, today, confirmDialog } from './ui.js';
-import { can, uomOf } from './core.js';
+import { canEdit as canEditArea, uomOf } from './core.js';
 
 const ST = { open: 'Terbuka', partial: 'Sebagian diterima', closed: 'Selesai', cancel: 'Dibatalkan' };
 const tot = (po, k) => po.lines.reduce((a, l) => a + (Number(l[k]) || 0), 0);
 const TBL = 'style="width:100%;border-collapse:collapse;font-size:14px"';
 
 export function mountPo(root) {
-  const canEdit = can(S.user, 'stock');
+  const canEdit = canEditArea(S.user, 'po');
   root.innerHTML = `<section class="pv"><div class="pv-top"><h2 class="ptitle">Purchase Order</h2>
     <div class="pv-acts" style="justify-content:flex-end">${canEdit ? '<button class="btn small primary" id="newpo">PO baru</button>' : ''}</div></div>
     <div class="pv-body panel" id="pbody"></div></section>`;
