@@ -1,4 +1,4 @@
-# Smart Warehouse — Lengkap (Tahap 1–11)
+# Smart Warehouse — Lengkap (Tahap 1–12)
 
 Aplikasi web statis (HTML/CSS/JS + IndexedDB + PWA). Data disimpan sebagai JSON di repo GitHub private.
 
@@ -13,7 +13,7 @@ Cara kerja: kerjakan butir pertama yang belum ✅, kirim **hanya file yang berub
 | 4 | Work order / SPK: status, jatuh tempo, reservasi stok, scrap & yield | ✅ Tahap 11 (versi awal: satu produk per SPK, tanpa ubah/tambah baris, tanpa waktu kerja) |
 | 5 | Satuan ukur dan qty pecahan, konversi satuan beli/pakai | ✅ Tahap 10 (satuan + qty desimal). Sisa: konversi satuan beli ↔ pakai |
 | 6 | Revisi & status BOM (draf/aktif, tanggal berlaku) | ⬜ |
-| 7 | Hak akses lebih halus (peran gudang/purchasing/produksi/viewer, izin per aksi) | ⬜ |
+| 7 | Hak akses lebih halus (peran gudang/purchasing/produksi/viewer, izin per aksi) | ✅ Tahap 12 (izin per area; hanya di sisi tampilan, bukan keamanan server) |
 | 8 | Satu part di beberapa lokasi | ⬜ |
 | 9 | Cetak label QR | ⬜ |
 | 10 | Backup/ekspor penuh, laporan stok rendah ke Excel | ⬜ |
@@ -50,8 +50,18 @@ Temuan review yang belum dikerjakan (bukan fitur): token & login hanya di sisi k
 - **MRP**: bahan SPK berstatus Rencana otomatis ikut sebagai kebutuhan (ditandai "untuk SPK"), jadi **jangan menginput ulang** produk yang sama di MRP.
 - "Kirim ke assembly" langsung dari BOM/Dashboard tetap ada (tanpa SPK) untuk pemakaian cepat.
 - Belum: ubah jumlah SPK setelah dibuat (batalkan lalu buat ulang), satu SPK banyak produk, waktu/jam kerja, penjadwalan kapasitas, scrap bahan (bukan hasil).
+- **Layar diagnosis (`index.html`)**: bila aplikasi gagal tampil, muncul layar "Aplikasi gagal dimuat" yang menyebut file mana yang hilang (salah folder / belum diunggah) atau versinya tidak cocok, plus tombol *Muat ulang bersih* (tidak menghapus data gudang maupun antrean sinkronisasi). Setiap pembaruan harus mengunggah **semua** file yang disebut pada tahap itu.
 - **Jika halaman kosong setelah memperbarui file:** database lokal naik versi dan tertahan bila masih ada tab/jendela lain aplikasi ini (termasuk aplikasi terpasang) yang terbuka. Tutup semuanya lalu muat ulang. Sejak perbaikan ini, aplikasi menampilkan pesan itu dan tab baru melepas database otomatis saat ada pembaruan berikutnya.
 - File baru `js/spk.js`; berubah: `js/core.js`, `js/store.js`, `js/db.js`, `js/sync.js`, `js/report.js`, `js/app.js`, `js/mrp.js`, `sw.js` (cache v14), `README.md`.
+
+## Tahap 12: Hak akses per area
+- Menu **User → Hak akses**: selain centang menu (Dashboard, Part & BOM, Riwayat), ada pilihan per area: **Part** (tambah/ubah, impor Excel), **Stok** (masuk/keluar, opname), **BOM**, **PO**, **SPK**, **MRP**. Tiap area: *Tidak / Lihat / Ubah* (Stok: Tidak/Ubah; MRP: Tidak/Lihat).
+- Menu **SPK, PO, MRP** muncul bila area itu minimal *Lihat*; tombol buat/ubah hanya muncul bila *Ubah*.
+- **Peran siap pakai** (pilihan di form user, nilainya masih bisa diubah): *Gudang* (ubah stok & PO), *Purchasing* (ubah PO), *Produksi* (ubah SPK), *Hanya lihat*.
+- **Akun lama tidak berubah**: user tanpa pengaturan baru mengikuti izin lama (menu Part & BOM = boleh lihat semua area; "ubah data" = boleh ubah semua area) sampai admin menyimpan ulang akunnya. Admin tetap penuh.
+- Penting: izin ini mengatur **tampilan dan tombol di aplikasi**. Karena token GitHub berada di perangkat, ini belum menjadi pengaman terhadap orang yang sengaja mengakali; keamanan sungguhan butuh backend (lihat temuan review di atas).
+- Belum: izin terpisah untuk hapus data, opname, ubah denah rak, dan hapus BOM (masih mengikuti area/admin seperti sebelumnya).
+- File: `js/core.js` (level, `canView`, `canEdit`, `ROLE_PRESETS`), `js/store.js`, `js/users.js`, `js/app.js`, `js/dashboard.js`, `js/forms.js`, `js/parts.js`, `js/bom.js`, `js/po.js`, `js/spk.js`, `README.md`.
 
 ## Letak file (repo aplikasi `warehouse-app`, publik)
 Letakkan file **persis di folder yang tertulis**; file bernama sama ditimpa. Repo data tidak perlu diunggah apa pun.
@@ -59,11 +69,12 @@ Letakkan file **persis di folder yang tertulis**; file bernama sama ditimpa. Rep
 | File | Letak di repo | Keterangan |
 |------|---------------|------------|
 | `README.md` | akar repo | ganti |
+| `index.html` | akar repo | ganti (layar diagnosis) |
 | `sw.js` | akar repo | ganti (versi cache naik) |
 | `mrp.js` | folder `js/` | **baru** (Tahap 7) |
 | `po.js` | folder `js/` | **baru** (Tahap 8) |
 | `spk.js` | folder `js/` | **baru** (Tahap 11) |
-| `app.js`, `core.js`, `store.js`, `sync.js`, `db.js`, `report.js`, `forms.js`, `sheets.js`, `bom.js`, `opname.js`, `dashboard.js`, `parts.js` | folder `js/` | ganti, hanya bila disertakan pada pengiriman |
+| `app.js`, `core.js`, `store.js`, `sync.js`, `db.js`, `report.js`, `forms.js`, `sheets.js`, `bom.js`, `opname.js`, `dashboard.js`, `parts.js`, `users.js`, `po.js`, `spk.js` | folder `js/` | ganti, hanya bila disertakan pada pengiriman |
 
 Setelah mengunggah: tunggu GitHub Pages selesai, lalu tutup dan buka lagi aplikasi agar versi baru dimuat.
 Di bawah ini hanya aturan kerja untuk AI: setiap pengiriman berisi file yang berubah saja, dan bagian ini dilengkapi dengan file barunya.
