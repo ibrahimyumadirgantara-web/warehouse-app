@@ -50,6 +50,7 @@ Temuan review yang belum dikerjakan (bukan fitur): token & login hanya di sisi k
 - **MRP**: bahan SPK berstatus Rencana otomatis ikut sebagai kebutuhan (ditandai "untuk SPK"), jadi **jangan menginput ulang** produk yang sama di MRP.
 - "Kirim ke assembly" langsung dari BOM/Dashboard tetap ada (tanpa SPK) untuk pemakaian cepat.
 - Belum: ubah jumlah SPK setelah dibuat (batalkan lalu buat ulang), satu SPK banyak produk, waktu/jam kerja, penjadwalan kapasitas, scrap bahan (bukan hasil).
+- **Jika halaman kosong setelah memperbarui file:** database lokal naik versi dan tertahan bila masih ada tab/jendela lain aplikasi ini (termasuk aplikasi terpasang) yang terbuka. Tutup semuanya lalu muat ulang. Sejak perbaikan ini, aplikasi menampilkan pesan itu dan tab baru melepas database otomatis saat ada pembaruan berikutnya.
 - File baru `js/spk.js`; berubah: `js/core.js`, `js/store.js`, `js/db.js`, `js/sync.js`, `js/report.js`, `js/app.js`, `js/mrp.js`, `sw.js` (cache v14), `README.md`.
 
 ## Letak file (repo aplikasi `warehouse-app`, publik)
