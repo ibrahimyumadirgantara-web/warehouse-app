@@ -23,6 +23,56 @@
 <body>
 <div id="app"></div>
 <noscript>Aplikasi ini membutuhkan JavaScript.</noscript>
+<script>
+  // Diagnosis awal: bila aplikasi gagal tampil, layar ini menunjukkan sebabnya (file hilang / versi tidak cocok) alih-alih halaman kosong.
+  (function () {
+    var FILES = ['js/app.js', 'js/bom.js', 'js/core.js', 'js/dashboard.js', 'js/db.js', 'js/forms.js', 'js/github.js', 'js/map.js', 'js/mrp.js', 'js/opname.js', 'js/parts.js', 'js/po.js', 'js/qr.js', 'js/report.js', 'js/scanner.js', 'js/search.js', 'js/sheets.js', 'js/spk.js', 'js/store.js', 'js/sync.js', 'js/ui.js', 'js/users.js', 'js/xlsx.js'];
+    var shown = false;
+    function appEmpty() { var a = document.getElementById('app'); return !a || !a.children.length; }
+    function render(msg, miss) {
+      var el = document.getElementById('bootdiag');
+      if (!el) {
+        el = document.createElement('div'); el.id = 'bootdiag';
+        el.style.cssText = 'position:fixed;inset:0;overflow:auto;padding:24px;background:#0f141b;color:#e6edf3;font:15px/1.55 system-ui,sans-serif;z-index:99999';
+        document.body.appendChild(el);
+      }
+      var esc = function (s) { return String(s).replace(/[&<>]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]; }); };
+      el.innerHTML = '<h2 style="margin:0 0 12px">Aplikasi gagal dimuat</h2>' +
+        (msg ? '<p style="font-family:monospace;background:#1b2430;padding:10px;border-radius:8px;word-break:break-word">' + esc(msg) + '</p>' : '') +
+        (miss && miss.length
+          ? '<p><b>File tidak ditemukan di server:</b></p><ul>' + miss.map(function (m) { return '<li><code>' + esc(m) + '</code></li>'; }).join('') + '</ul><p>Unggah file tersebut ke folder yang sesuai (lihat bagian "Letak file" di README), tunggu GitHub Pages selesai, lalu muat ulang.</p>'
+          : '<p>Semua file ada di server. Kemungkinan ada file yang <b>versinya tidak cocok</b> (belum semua file hasil tahap terakhir diunggah) atau masih tersimpan cache lama. Coba tombol di bawah; bila masih gagal, kirim pesan di atas ke pengembang.</p>') +
+        '<button id="bootfix" style="padding:10px 16px;border-radius:8px;border:0;background:#5b9dff;color:#06101f;font-weight:600;font-size:15px">Muat ulang bersih</button>' +
+        ' <span style="opacity:.7;font-size:13px">Tidak menghapus data gudang atau antrean sinkronisasi.</span>';
+      document.getElementById('bootfix').onclick = function () {
+        var jobs = FILES.concat(['index.html', 'sw.js']).map(function (f) { return fetch(f, { cache: 'reload' }).catch(function () {}); });
+        var sw = navigator.serviceWorker && navigator.serviceWorker.getRegistrations ? navigator.serviceWorker.getRegistrations().then(function (rs) { return Promise.all(rs.map(function (r) { return r.unregister(); })); }) : Promise.resolve();
+        var ck = window.caches ? caches.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); }) : Promise.resolve();
+        Promise.all(jobs.concat([sw, ck])).then(function () { location.reload(); });
+      };
+    }
+    function check(msg) {
+      if (shown && !msg) return;
+      shown = true;
+      var miss = [];
+      Promise.all(FILES.map(function (f) {
+        return fetch(f, { cache: 'no-store' }).then(function (r) { if (!r.ok) miss.push(f); }, function () { miss.push(f + ' (tidak terbaca)'); });
+      })).then(function () { render(msg, miss); });
+    }
+    window.addEventListener('error', function (e) {
+      if (!appEmpty()) return;
+      var t = e.target;
+      check(t && t !== window && (t.src || t.href) ? 'Gagal memuat: ' + (t.src || t.href) : (e.message || 'Terjadi kesalahan saat memulai aplikasi'));
+    }, true);
+    window.addEventListener('unhandledrejection', function (e) {
+      if (!appEmpty()) return;
+      var r = e.reason; check('Gagal memulai: ' + ((r && r.message) || r));
+    });
+    setTimeout(function () {
+      if (appEmpty() && !document.getElementById('dbnotice') && !shown) check('Halaman belum tampil setelah 7 detik.');
+    }, 7000);
+  })();
+</script>
 <script type="module" src="js/app.js"></script>
 </body>
 </html>
