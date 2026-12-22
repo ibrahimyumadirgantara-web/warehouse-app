@@ -1,4 +1,4 @@
-# Smart Warehouse — Lengkap (Tahap 1–12)
+# Smart Warehouse — Lengkap (Tahap 1–13)
 
 Aplikasi web statis (HTML/CSS/JS + IndexedDB + PWA). Data disimpan sebagai JSON di repo GitHub private.
 
@@ -12,7 +12,7 @@ Cara kerja: kerjakan butir pertama yang belum ✅, kirim **hanya file yang berub
 | 3 | Parameter per part: stok pengaman, lead time, MOQ, kelipatan order | ✅ Tahap 9 (form + MRP), Excel part Tahap 10. Stok pengaman = Stok Min |
 | 4 | Work order / SPK: status, jatuh tempo, reservasi stok, scrap & yield | ✅ Tahap 11 (versi awal: satu produk per SPK, tanpa ubah/tambah baris, tanpa waktu kerja) |
 | 5 | Satuan ukur dan qty pecahan, konversi satuan beli/pakai | ✅ Tahap 10 (satuan + qty desimal). Sisa: konversi satuan beli ↔ pakai |
-| 6 | Revisi & status BOM (draf/aktif, tanggal berlaku) | ⬜ |
+| 6 | Revisi & status BOM (draf/aktif, tanggal berlaku) | ✅ Tahap 13 (tanggal berlaku bersifat catatan, tidak berpindah otomatis) |
 | 7 | Hak akses lebih halus (peran gudang/purchasing/produksi/viewer, izin per aksi) | ✅ Tahap 12 (izin per area; hanya di sisi tampilan, bukan keamanan server) |
 | 8 | Satu part di beberapa lokasi | ⬜ |
 | 9 | Cetak label QR | ⬜ |
@@ -62,6 +62,18 @@ Temuan review yang belum dikerjakan (bukan fitur): token & login hanya di sisi k
 - Penting: izin ini mengatur **tampilan dan tombol di aplikasi**. Karena token GitHub berada di perangkat, ini belum menjadi pengaman terhadap orang yang sengaja mengakali; keamanan sungguhan butuh backend (lihat temuan review di atas).
 - Belum: izin terpisah untuk hapus data, opname, ubah denah rak, dan hapus BOM (masih mengikuti area/admin seperti sebelumnya).
 - File: `js/core.js` (level, `canView`, `canEdit`, `ROLE_PRESETS`), `js/store.js`, `js/users.js`, `js/app.js`, `js/dashboard.js`, `js/forms.js`, `js/parts.js`, `js/bom.js`, `js/po.js`, `js/spk.js`, `README.md`.
+
+## Tahap 13: Revisi BOM (draf / aktif / tanggal berlaku)
+- Setiap BOM punya **nomor revisi** (BOM lama = Rev 1), **berlaku sejak** (tanggal), dan catatan revisi. Daftar part yang dipakai MRP, SPK, dan "Kirim ke assembly" selalu **revisi aktif**.
+- **Edit BOM** kini punya *Catatan revisi*, *Tanggal berlaku*, dan dua tombol:
+  - **Terbitkan revisi**: perubahan langsung aktif, nomor revisi naik, revisi lama diarsipkan. Tanggal berlaku tidak boleh di masa depan.
+  - **Simpan sebagai draf**: BOM aktif tidak berubah. Draf bisa dilanjutkan kapan saja (*Lanjut edit*), diterbitkan (*Terbitkan*), atau dibuang (*Buang draf*) dari detail BOM. Tanggal berlaku pada draf = rencana.
+- Detail BOM menampilkan revisi aktif, banner draf yang menunggu, dan **Riwayat revisi** (tanggal berlaku → berakhir, siapa, catatan, ringkasan perubahan ke revisi berikutnya, mis. `K-01 2.5→3`, `+C-02 4`, `−C-03`).
+- **Impor Excel yang menggantikan BOM lama** otomatis menjadi revisi baru (catatan "Impor Excel"); revisi lama dan draf yang sedang menunggu tetap tersimpan.
+- Riwayat: *Ubah BOM* mencatat `rev N`; ada aksi baru *Draf revisi BOM* dan *Buang draf BOM*. Catatan SPK dan riwayat "kirim ke assembly" memuat **BOM rev** yang dipakai, bersama daftar part saat itu.
+- Data revisi disimpan di dalam record BOM (`data/bom.json`); tidak ada file atau database baru, jadi tidak perlu menutup tab lain.
+- Belum: berpindah otomatis ke draf saat tanggal berlaku tiba (terbit tetap manual), SPK/PO memilih revisi tertentu, ekspor Excel riwayat revisi, status "nonaktif/usang" untuk produk.
+- File: `js/core.js`, `js/store.js`, `js/bom.js`, `js/report.js`, `README.md`.
 
 ## Letak file (repo aplikasi `warehouse-app`, publik)
 Letakkan file **persis di folder yang tertulis**; file bernama sama ditimpa. Repo data tidak perlu diunggah apa pun.
