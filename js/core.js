@@ -375,3 +375,14 @@ export function reservedMap(spks, boms) {
   }
   return m;
 }
+
+// ---------- Revisi BOM (Tahap 13) ----------
+// Record BOM: rev (default 1), effective (berlaku sejak), revNote, revisions [{ rev, effective, until, by, note, name, kind, lines }] (arsip),
+// draft (revisi menunggu terbit: { name, kind, lines, note, effective, by, date }). BOM aktif = field lines.
+export const revOf = (b) => (b && b.rev) || 1;
+export function bomDiff(a, b) { // a = daftar lama, b = daftar baru → ringkasan perubahan
+  const A = new Map(a.map((l) => [l.no, l.qty])), B = new Map(b.map((l) => [l.no, l.qty])), out = [];
+  for (const [no, q] of B) { if (!A.has(no)) out.push(`+${no} ${q}`); else if (A.get(no) !== q) out.push(`${no} ${A.get(no)}→${q}`); }
+  for (const no of A.keys()) if (!B.has(no)) out.push(`−${no}`);
+  return out;
+}

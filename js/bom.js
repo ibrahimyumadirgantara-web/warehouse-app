@@ -1,7 +1,7 @@
 // bom.js — tab BOM: daftar produk, detail kebutuhan vs stok, impor/ekspor Excel.
 import { canEdit as ce } from './core.js';
-import { S, saveBom, deleteBom, editBom } from './store.js';
-import { can, isAdmin, bomCheck, bomKind, KIND_TAG, inAsmOf } from './core.js';
+import { S, saveBom, deleteBom, editBom, publishBomDraft, discardBomDraft } from './store.js';
+import { can, isAdmin, bomCheck, bomKind, KIND_TAG, inAsmOf, revOf, bomDiff } from './core.js';
 import { useBom, openPartForm, receiveBom } from './forms.js';
 import { matchParts } from './search.js';
 import { readWorkbook, writeWorkbook, downloadBytes } from './xlsx.js';
@@ -62,7 +62,7 @@ export function bomTab(acts, body) {
     const m = modal({
       title: b.product_name, wide: true,
       body: `<p class="muted" style="margin-top:0">${esc(b.product_no)} · ${b.lines.length} part · hasil <span class="ktag ${bomKind(b)}">${KIND_TAG[bomKind(b)]}</span></p>
-        <p class="bh-out" id="outline"></p>
+        <div id="revinfo"></div><p class="bh-out" id="outline"></p>
         <div class="form" style="flex-direction:row;align-items:end;gap:12px;flex-wrap:wrap">
           <label style="width:150px">Jumlah produksi<input id="units" type="number" inputmode="numeric" min="1" step="1" value="1"></label>
           <p class="preview" id="sum" style="flex:1"></p></div>
@@ -91,6 +91,21 @@ export function bomTab(acts, body) {
       m.$('#outline').innerHTML = `Hasil ${KIND_TAG[bomKind(b)]} di gudang: <b>${out ? Number(out.qty) || 0 : 0}</b> · sedang di assembly: <b class="${out && inAsmOf(out) ? 'asmc' : ''}">${out ? inAsmOf(out) : 0}</b>`;
     }
     units.addEventListener('input', paint);
+    function renderRev() {
+      const rv = b.revisions || [], d = b.draft;
+      const hist = rv.slice().reverse().map((r, i) => {
+        const df = bomDiff(r.lines, i === 0 ? b.lines : rv[rv.length - i].lines);
+        return `<li><b>Rev ${r.rev}</b> · ${esc(r.effective || '–')} → ${esc(r.until || '')} · ${esc(r.by || '')}${r.note ? ' · ' + esc(r.note) : ''}<br><span class="muted">${r.lines.length} part · perubahan ke revisi berikutnya: ${df.length ? esc(df.join(', ')) : 'hanya nama/jenis'}</span></li>`;
+      }).join('');
+      m.$('#revinfo').innerHTML = `<p class="muted" style="margin:0 0 8px">Revisi <b>${revOf(b)}</b>${b.effective ? ' · berlaku sejak ' + esc(b.effective) : ''}${b.revNote ? ' · ' + esc(b.revNote) : ''}</p>
+        ${d ? `<div class="preview badc" style="margin:0 0 8px">Draf revisi ${revOf(b) + 1} menunggu terbit · oleh ${esc(d.by)} (${esc(d.date)})${d.effective ? ', rencana berlaku ' + esc(d.effective) : ''}${d.note ? ' — ' + esc(d.note) : ''}<br>Perubahan: ${esc(bomDiff(b.lines, d.lines).join(', ') || 'hanya nama/jenis')}${canEdit ? '<br><button class="btn small" id="rdraft">Lanjut edit</button> <button class="btn small primary" id="rpub">Terbitkan</button> <button class="btn small" id="rdisc">Buang draf</button>' : ''}</div>` : ''}
+        ${rv.length ? `<details style="margin:0 0 8px"><summary>Riwayat revisi (${rv.length})</summary><ul style="margin:6px 0 0;padding-left:18px;font-size:13px">${hist}</ul></details>` : ''}`;
+      const act = (fn, msg) => async () => { const r = await fn(b.id); if (!r.ok) { toast(r.error, 'error'); return; } m.close(); toast(msg(r), 'ok'); openDetail(b.id); };
+      const rp = m.$('#rpub'); if (rp) rp.onclick = act(publishBomDraft, (r) => (r.unchanged ? 'Draf sama dengan BOM aktif, draf dibuang' : `Revisi ${r.rev} terbit`));
+      const rd = m.$('#rdisc'); if (rd) rd.onclick = act(discardBomDraft, () => 'Draf dibuang');
+      const re = m.$('#rdraft'); if (re) re.onclick = () => { m.close(); openBomEdit(b.id, () => openDetail(b.id)); };
+    }
+    renderRev();
     paint();
     m.$('#exp').onclick = () => downloadBytes(writeWorkbook(bomsToSheets([b], S.parts)), `bom-${safeName(b.product_no)}-${today()}.xlsx`);
     const ed = m.$('#edit');
@@ -152,19 +167,21 @@ export function bomTab(acts, body) {
 export function openBomEdit(id, onDone) {
   const src = S.bom.find((x) => x.id === id);
   if (!src) return;
-  let lines = src.lines.map((l) => ({ ...l }));
+  const dr = src.draft || {}, base = src.draft ? { ...src, product_name: dr.name, kind: dr.kind, lines: dr.lines } : src; // lanjutkan dari draf bila ada
+  let lines = base.lines.map((l) => ({ ...l }));
   const m = modal({
     title: 'Edit BOM', wide: true, onClose: () => { if (onDone) onDone(); },
     body: `<div class="form">
-        <label>Nama produk<input id="bname" value="${esc(src.product_name)}" autocomplete="off"></label>
+        <label>Nama produk<input id="bname" value="${esc(base.product_name)}" autocomplete="off"></label>
         <p class="muted" style="margin:0">No item produk: <b class="mono">${esc(src.product_no)}</b> (tidak bisa diubah)</p>
-        <label>Hasil BOM ini<select id="bkind"><option value="wip"${bomKind(src) === 'wip' ? ' selected' : ''}>WIP (setengah jadi) — kembali ke gudang, lalu dirakit lagi</option><option value="jadi"${bomKind(src) === 'jadi' ? ' selected' : ''}>Produk jadi — siap dijual</option></select></label>
+        <label>Hasil BOM ini<select id="bkind"><option value="wip"${bomKind(base) === 'wip' ? ' selected' : ''}>WIP (setengah jadi) — kembali ke gudang, lalu dirakit lagi</option><option value="jadi"${bomKind(base) === 'jadi' ? ' selected' : ''}>Produk jadi — siap dijual</option></select></label>
         <label>Tambah part ke BOM<span class="inrow"><input id="badd" type="search" placeholder="Cari no item atau nama part…" autocomplete="off">
           <button type="button" class="btn small" id="bnew">${icon('plus')}Part baru</button></span></label>
         <div id="bres" class="bres" hidden></div>
         <div class="tblwrap"><table class="btbl"><thead><tr><th>No Item</th><th>Nama Part</th><th class="r">Stok</th><th class="r">Qty / unit</th><th></th></tr></thead><tbody id="blines"></tbody></table></div>
+        <div class="form" style="flex-direction:row;gap:8px;flex-wrap:wrap"><label style="flex:2 1 200px;min-width:0">Catatan revisi<input id="bnote" value="${esc(dr.note || '')}" autocomplete="off" placeholder="mis. ganti kabel 2mm ke 2,5mm"></label><label style="flex:1 1 150px;min-width:0">Tanggal berlaku<input id="beff" type="date" value="${esc(dr.effective || today())}"></label></div>
         <p class="err" id="berr" role="alert"></p></div>`,
-    footer: '<button class="btn" data-close>Batal</button><button class="btn primary" id="bsave">Simpan perubahan</button>',
+    footer: '<button class="btn" data-close>Batal</button><button class="btn" id="bdraft">Simpan sebagai draf</button><button class="btn primary" id="bsave">Terbitkan revisi</button>',
   });
   const paint = () => {
     m.$('#blines').innerHTML = lines.length ? lines.map((l, i) => {
@@ -207,10 +224,12 @@ export function openBomEdit(id, onDone) {
     if (q) lines[Number(q.dataset.i)].qty = q.value === '' ? 0 : Number(q.value);
   });
   m.$('#bnew').onclick = () => openPartForm(null, { preset: { no: m.$('#badd').value.trim() }, onSaved: (no) => add(no) });
-  m.$('#bsave').onclick = async () => {
-    const r = await editBom(id, m.$('#bname').value, lines, m.$('#bkind').value);
+  const submit = (mode) => async () => {
+    const r = await editBom(id, m.$('#bname').value, lines, m.$('#bkind').value, { mode, note: m.$('#bnote').value, effective: m.$('#beff').value });
     if (!r.ok) { m.$('#berr').textContent = r.error; return; }
     m.close();
-    toast(r.unchanged ? 'Tidak ada perubahan' : 'BOM diperbarui', r.unchanged ? 'info' : 'ok');
+    toast(r.unchanged ? 'Tidak ada perubahan' : mode === 'draft' ? 'Draf revisi disimpan' : `BOM terbit sebagai revisi ${r.rev}`, r.unchanged ? 'info' : 'ok');
   };
+  m.$('#bsave').onclick = submit('publish');
+  m.$('#bdraft').onclick = submit('draft');
 }

@@ -1,5 +1,5 @@
 // store.js — state aplikasi + aksi. Perubahan langsung terlihat (lokal), lalu masuk antrean sync.
-import { r3, isQty, reservedMap } from './core.js';
+import { r3, isQty, reservedMap, revOf } from './core.js';
 import * as db from './db.js';
 import * as sync from './sync.js';
 import { applyOp, uid, codeOf, clampRack, hashPassword, randomSalt, makeUser, bomCheck, kindOf, bomKind, inAsmOf, inReasonsFor, OUT_REASONS, REASON_SHORT, histStatus, bomCycle } from './core.js';
@@ -169,6 +169,8 @@ export async function importParts(rows, update, fileName) {
 export async function saveBom(bom, newParts, fileName) {
   const replaced = S.bom.some((b) => b.id === bom.id);
   bom = { ...bom, kind: bomKind(bom) };
+  const prev = S.bom.find((b) => b.id === bom.id); // impor yang menggantikan BOM lama = revisi baru (lama diarsipkan)
+  if (prev) { const day = new Date().toISOString().slice(0, 10); bom = { ...bom, rev: revOf(prev) + 1, effective: day, revNote: 'Impor Excel', revisions: [...(prev.revisions || []), archiveRev(prev, day)], draft: prev.draft || null }; }
   const cyc = bomCycle(S.bom, bom);
   if (cyc) return { ok: false, error: `BOM ${bom.product_no} memakai dirinya sendiri (${cyc.join(' → ')}).` };
   await commit({
@@ -181,7 +183,9 @@ export async function saveBom(bom, newParts, fileName) {
 
 // Ubah BOM yang sudah ada: nama produk dan daftar part (tambah/hapus part, ubah qty per unit). No item produk tetap.
 // lines: [{ no, qty, name? }]
-export async function editBom(id, name, lines, kind) {
+// opts: { mode: 'publish' (default) | 'draft', note, effective }. Publish = terbit sebagai revisi baru (lama diarsipkan); draft = disimpan tanpa mengubah BOM aktif.
+const archiveRev = (old, day) => ({ rev: revOf(old), effective: old.effective || '', until: day, by: S.user.username, note: old.revNote || '', name: old.product_name, kind: bomKind(old), lines: old.lines.map((l) => ({ no: l.no, qty: l.qty })) });
+export async function editBom(id, name, lines, kind, opts = {}) {
   const old = S.bom.find((b) => b.id === id);
   if (!old) return { ok: false, error: 'BOM tidak ditemukan.' };
   name = String(name || '').trim();
@@ -204,11 +208,24 @@ export async function editBom(id, name, lines, kind) {
   const cyc = bomCycle(S.bom, bom);
   if (cyc) return { ok: false, error: `BOM ${bom.product_no} memakai dirinya sendiri (${cyc.join(' → ')}).` };
   const bits = [added && `${added} part ditambah`, removed && `${removed} part dihapus`, changed && `${changed} qty diubah`, renamed && 'nama diubah', kindChanged && `hasil jadi ${newKind === 'jadi' ? 'produk jadi' : 'WIP'}`].filter(Boolean);
+  const day = new Date().toISOString().slice(0, 10), note = String(opts.note || '').trim();
+  if (opts.mode === 'draft') {
+    const eff = opts.effective || '';
+    await commit({
+      type: 'bom.upsert', bom: { ...old, draft: { name, kind: newKind, lines: bom.lines, note, effective: eff, by: S.user.username, date: day } }, msg: `Draf revisi BOM ${bom.product_no}`,
+      history: H('bom_draft', { no: bom.product_no, name, delta: bom.lines.length, note: [`rev ${revOf(old) + 1}`, ...bits, eff && `rencana berlaku ${eff}`].filter(Boolean).join(', ') }),
+    });
+    return { ok: true, draft: true, added, removed, changed };
+  }
+  const eff = opts.effective || day;
+  if (eff > day) return { ok: false, error: 'Tanggal berlaku belum tiba. Pakai "Simpan sebagai draf", lalu terbitkan saat tanggalnya tiba.' };
+  const rev = revOf(old) + 1;
+  const pub = { ...bom, rev, effective: eff, revNote: note, revisions: [...(old.revisions || []), archiveRev(old, day)], draft: null };
   await commit({
-    type: 'bom.upsert', bom, output: { no: bom.product_no, name: bom.product_name, kind: newKind }, msg: `BOM ${bom.product_no} diubah`,
-    history: H('bom_edit', { no: bom.product_no, name: bom.product_name, delta: bom.lines.length, note: bits.join(', ') }),
+    type: 'bom.upsert', bom: pub, output: { no: bom.product_no, name: bom.product_name, kind: newKind }, msg: `BOM ${bom.product_no} rev ${rev}`,
+    history: H('bom_edit', { no: bom.product_no, name: bom.product_name, delta: bom.lines.length, note: `rev ${rev}: ${bits.join(', ')}${note ? ' · ' + note : ''}` }),
   });
-  return { ok: true, added, removed, changed };
+  return { ok: true, added, removed, changed, rev };
 }
 
 export async function deleteBom(id) {
@@ -281,7 +298,7 @@ export async function consumeBom(bomId, units) {
     low.push(...crossedLow(l.part, l.stock, l.stock - l.need));
   }
   // Rekam resep saat produksi (snapshot) supaya asal material tetap bisa ditelusuri walau BOM diubah kemudian.
-  histories.push(H('asm_send', { ts, no: bom.product_no, name: bom.product_name, delta: units, kind, status: 'IN_ASSEMBLY', run, bomLines: bom.lines.map((l) => ({ no: l.no, qty: l.qty })), note: `${units} unit ${kind === 'jadi' ? 'produk jadi' : 'WIP'} dikerjakan di assembly · ${chk.lines.length} part dikirim` }));
+  histories.push(H('asm_send', { ts, no: bom.product_no, name: bom.product_name, delta: units, kind, status: 'IN_ASSEMBLY', run, bomRev: revOf(bom), bomLines: bom.lines.map((l) => ({ no: l.no, qty: l.qty })), note: `${units} unit ${kind === 'jadi' ? 'produk jadi' : 'WIP'} dikerjakan di assembly · ${chk.lines.length} part dikirim` }));
   await commit({ type: 'stock.batch', adjusts, histories, asm: { no: bom.product_no, name: bom.product_name, kind, units }, msg: `Kirim ke assembly ${units} × ${bom.product_no}` });
   return { ok: true, count: adjusts.length, units, low, kind };
 }
@@ -391,13 +408,13 @@ export async function releaseSPK(id) {
   const lack = chk.lines.filter((l) => l.need + (res.get(l.no) || 0) > l.stock);
   if (lack.length) return { ok: false, error: `Bahan kurang (termasuk cadangan SPK lain): ${lack.slice(0, 3).map((l) => `${l.no} kurang ${r3(l.need + (res.get(l.no) || 0) - l.stock)}`).join(', ')}${lack.length > 3 ? ', …' : ''}` };
   const ts = new Date().toISOString(), run = uid().slice(0, 8).toUpperCase(), adjusts = [], histories = [], low = [];
-  const note = `SPK ${w.no} · ${w.units} unit · ${bom.product_no}`;
+  const note = `SPK ${w.no} · ${w.units} unit · ${bom.product_no} · BOM rev ${revOf(bom)}`;
   for (const l of chk.lines) {
     adjusts.push({ no: l.no, delta: -l.need });
     histories.push(H('bom_use', { ts, no: l.no, name: l.part.name, delta: -l.need, after: r3(l.stock - l.need), loc: codeOf(l.part), reason: 'assembly', kind: kindOf(l.part), status: 'IN_ASSEMBLY', note, product: bom.product_name, productNo: bom.product_no, units: w.units, run }));
     low.push(...crossedLow(l.part, l.stock, l.stock - l.need));
   }
-  histories.push(H('asm_send', { ts, no: bom.product_no, name: bom.product_name, delta: w.units, kind: bomKind(bom), status: 'IN_ASSEMBLY', run, bomLines: bom.lines.map((l) => ({ no: l.no, qty: l.qty })), note: `SPK ${w.no} · ${w.units} unit dikerjakan di assembly · ${chk.lines.length} part dikirim` }));
+  histories.push(H('asm_send', { ts, no: bom.product_no, name: bom.product_name, delta: w.units, kind: bomKind(bom), status: 'IN_ASSEMBLY', run, bomRev: revOf(bom), bomLines: bom.lines.map((l) => ({ no: l.no, qty: l.qty })), note: `SPK ${w.no} · ${w.units} unit dikerjakan di assembly · ${chk.lines.length} part dikirim` }));
   await commit({ type: 'spk.release', id, run, ts, adjusts, histories, asm: { no: bom.product_no, name: bom.product_name, kind: bomKind(bom), units: w.units }, msg: `Rilis ${w.no}` });
   return { ok: true, low };
 }
@@ -422,5 +439,22 @@ export async function cancelSPK(id) {
   const w = S.spk.find((x) => x.id === id);
   if (!w || w.status !== 'draft') return { ok: false, error: 'Hanya SPK berstatus Rencana yang bisa dibatalkan.' };
   await commit({ type: 'spk.cancel', id, msg: `SPK ${w.no} dibatalkan`, history: H('spk_cancel', { no: w.no, name: w.productName }) });
+  return { ok: true };
+}
+
+// Terbitkan draf revisi (tanggal berlaku = hari ini bila rencana tanggalnya belum tiba).
+export async function publishBomDraft(id) {
+  const old = S.bom.find((b) => b.id === id);
+  if (!old || !old.draft) return { ok: false, error: 'Tidak ada draf revisi.' };
+  const d = old.draft, day = new Date().toISOString().slice(0, 10);
+  const r = await editBom(id, d.name, d.lines, d.kind, { mode: 'publish', note: d.note, effective: d.effective && d.effective <= day ? d.effective : day });
+  if (r.ok && r.unchanged) { await discardBomDraft(id); return { ok: true, unchanged: true }; }
+  return r;
+}
+
+export async function discardBomDraft(id) {
+  const old = S.bom.find((b) => b.id === id);
+  if (!old || !old.draft) return { ok: false, error: 'Tidak ada draf revisi.' };
+  await commit({ type: 'bom.upsert', bom: { ...old, draft: null }, msg: `Draf BOM ${old.product_no} dibuang`, history: H('bom_draft_discard', { no: old.product_no, name: old.product_name }) });
   return { ok: true };
 }
